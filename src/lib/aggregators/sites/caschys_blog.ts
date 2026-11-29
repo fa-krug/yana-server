@@ -9,7 +9,20 @@ export class CaschysBlogAggregator extends defineSite(FullWebsiteAggregator, {
   key: "caschys_blog",
   siteUrl: "https://stadt-bremerhaven.de",
   content: [".entry-inner"],
-  remove: [".aawp", ".aawp-disclaimer", "script", "style", "noscript", "svg"],
+  // `.cb-bookmark-container` is the site's own "Merken" / "Link kopieren" /
+  // "📋 Lesezeichen" toolbar, injected at the end of `.entry-inner`. Its
+  // buttons are script-driven and its bookmark-list link is `display:none`
+  // on the site itself, so in a stored article it is just a stray
+  // "Lesezeichen" link under the last paragraph.
+  remove: [
+    ".aawp",
+    ".aawp-disclaimer",
+    ".cb-bookmark-container",
+    "script",
+    "style",
+    "noscript",
+    "svg",
+  ],
   firstMatchOnly: true,
 }) {
   protected override sourceTitleFrom($: cheerio.CheerioAPI): string | null {
