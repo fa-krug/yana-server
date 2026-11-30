@@ -7,7 +7,6 @@ on:
 
 jobs:
   publish:
-    if: ${{ false }}  # Leuchtfeuer: runs as lf-test-publish in leuchtfeuer.yml
     name: Publish npm Package
     runs-on: ubuntu-latest
     permissions:
