@@ -247,9 +247,14 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # The CLI's major version must match the server's. Arcane 3.0 moved the
+      # per-environment API from /api/environments/<id>/... to
+      # /api/agents/<id>/..., so a 2.x CLI against a 3.x server fails its first
+      # project lookup with `API endpoint not found: /api/environments/0/projects`.
+      # Bump this together with the server.
       - uses: getarcaneapp/setup-cli@v1
         with:
-          version: 2.17.1
+          version: 3.0.1
       - name: Redeploy Arcane project
         env:
           ARCANE_URL: https://arcane.fa-krug.de
