@@ -3,33 +3,33 @@
 # Policy (gates, thresholds, severity) is managed in the Leuchtfeuer UI, not here.
 version: 1
 tools:
-  checkov:  # Containers & infrastructure · Infrastructure as code
+  checkov: # Containers & infrastructure · Infrastructure as code
     enabled: true
-  eslint:  # JavaScript / TypeScript · Lint
+  eslint: # JavaScript / TypeScript · Lint
     enabled: true
-  gitleaks:  # Every repository · Secrets
+  gitleaks: # Every repository · Secrets
     enabled: true
-  grype:  # Every repository · SCA (vulnerable dependencies)
+  grype: # Every repository · SCA (vulnerable dependencies)
     enabled: true
-  hadolint:  # Containers & infrastructure · Infrastructure as code
+  hadolint: # Containers & infrastructure · Infrastructure as code
     enabled: true
-  jscpd:  # Every repository · Complexity and duplication
+  jscpd: # Every repository · Complexity and duplication
     enabled: true
-  lizard:  # JavaScript / TypeScript · Complexity and duplication
+  lizard: # JavaScript / TypeScript · Complexity and duplication
     enabled: true
-  opengrep:  # Every repository · SAST (code security)
+  opengrep: # Every repository · SAST (code security)
     enabled: true
-  shellcheck:  # Containers & infrastructure · Infrastructure as code
+  shellcheck: # Containers & infrastructure · Infrastructure as code
     enabled: true
-  syft:  # Every repository · Licenses and SBOM
+  syft: # Every repository · Licenses and SBOM
     enabled: true
-  tsc:  # JavaScript / TypeScript · Type check
+  tsc: # JavaScript / TypeScript · Type check
     enabled: true
-  biome:  # JavaScript / TypeScript · Lint
+  biome: # JavaScript / TypeScript · Lint
     enabled: false
-  osv-scanner:  # Every repository · SCA (vulnerable dependencies)
+  osv-scanner: # Every repository · SCA (vulnerable dependencies)
     enabled: false
-  stylelint:  # JavaScript / TypeScript · Lint
+  stylelint: # JavaScript / TypeScript · Lint
     enabled: false
 paths:
   exclude:
@@ -44,6 +44,6 @@ ignore: []
 reports:
   junit: []
   coverage:
-    - {format: lcov, path: ".leuchtfeuer/tests/*/lcov/*.info"}
+    - { format: lcov, path: ".leuchtfeuer/tests/*/lcov/*.info" }
 secrets:
   full_history: false
