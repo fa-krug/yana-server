@@ -2,6 +2,7 @@ import * as cheerio from "cheerio";
 import type { AnyNode, Element, Text } from "domhandler";
 import { YOUTUBE_EMBED_DOMAIN_ALTERNATION } from "../embeds/youtube-url";
 import { NEVER_CONTENT_TAGS } from "../extract/tags";
+import { isTrackingPixelSize } from "../images/tracking-pixel";
 import type { Block, EmbedBlock, ImageBlock, InlineRun, ListBlock } from "./types";
 
 // Re-exported so the callers that already have cheerio in their graph (both job
@@ -243,6 +244,49 @@ function selectContainer($: cheerio.CheerioAPI): AnyNode {
   return $.root().get(0) as AnyNode;
 }
 
+/**
+ * Hosts that only ever serve counting pixels, never article content. VG Wort's
+ * `met.vgwort.de` is the one that motivated this: German publishers (Caschy's
+ * Blog, heise, Mein-MMO, ...) put its pixel in the article body, and stored as
+ * an image block it rendered as a tall empty gap on every client -- the client
+ * reserves room for an image it cannot size until it loads, and the 1x1 it
+ * then gets is invisible. Matched on the parsed hostname, as a suffix at a
+ * label boundary, never as a substring of the URL.
+ */
+const TRACKING_PIXEL_HOSTS = ["vgwort.de", "pixel.wp.com", "stats.wp.com"];
+
+/**
+ * A `width`/`height` attribute as a number, when it is a plain number
+ * (optionally `px`). `100%`, `auto` and a missing attribute are unknown.
+ */
+function declaredDimension(value: string): number | null {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(value);
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * A tracking pixel is never content, so it never becomes an image block.
+ * `storeImageBytes()` already refuses one at the *storage* layer, but body
+ * images are referenced by their remote URL and never pass through it, so
+ * the parser applies the same size rule (`isTrackingPixelSize()`, one
+ * definition for both) to the declared attributes -- plus a host list, for
+ * the pixels that declare no size at all.
+ */
+function isTrackingPixel(img: Element, resolved: string): boolean {
+  const width = declaredDimension(getAttr(img, "width"));
+  const height = declaredDimension(getAttr(img, "height"));
+  if (width !== null && height !== null && isTrackingPixelSize(width, height)) {
+    return true;
+  }
+  let host: string;
+  try {
+    host = new URL(resolved).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return TRACKING_PIXEL_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+}
+
 function imageBlock(img: Element, baseUrl: string): ImageBlock | null {
   const src = getAttr(img, "src") || getAttr(img, "data-src") || getAttr(img, "data-lazy-src");
   if (!src) {
@@ -250,6 +294,9 @@ function imageBlock(img: Element, baseUrl: string): ImageBlock | null {
   }
   const resolved = resolveUrl(src, baseUrl);
   if (!resolved) {
+    return null;
+  }
+  if (isTrackingPixel(img, resolved)) {
     return null;
   }
   return {

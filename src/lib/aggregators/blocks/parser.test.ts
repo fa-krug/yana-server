@@ -58,6 +58,38 @@ describe("parseBlocks", () => {
     ]);
   });
 
+  describe("tracking pixels never become image blocks", () => {
+    const kinds = (html: string) => parseBlocks(html, "https://example.com/").map((b) => b.kind);
+
+    it("drops a VG Wort counting pixel, with or without dimensions", () => {
+      const pixel = "https://vg08.met.vgwort.de/na/40d5848bc9314628b12ed00a3e139ed6";
+      expect(
+        kinds(`<p>Text</p><img src="${pixel}" width="1" height="1" alt=""><p>More</p>`),
+      ).toEqual(["paragraph", "paragraph"]);
+      expect(kinds(`<p>Text<img src="${pixel}"></p>`)).toEqual(["paragraph"]);
+      expect(kinds(`<p><img src="${pixel}"></p>`)).toEqual([]);
+    });
+
+    it("drops any image declared 1x1 (or 0x0), the same rule the image store applies", () => {
+      expect(kinds(`<img src="/a.gif" width="1" height="1">`)).toEqual([]);
+      expect(kinds(`<img src="/a.gif" width="0" height="0">`)).toEqual([]);
+      expect(kinds(`<img src="/a.gif" width="1px" height="1px">`)).toEqual([]);
+      expect(kinds(`<figure><img src="/a.gif" width="1" height="1"></figure>`)).toEqual([]);
+    });
+
+    it("keeps real images, including ones with non-pixel or unknown dimensions", () => {
+      expect(kinds(`<img src="/a.jpg">`)).toEqual(["image"]);
+      expect(kinds(`<img src="/a.jpg" width="600" height="400">`)).toEqual(["image"]);
+      expect(kinds(`<img src="/a.jpg" width="100%">`)).toEqual(["image"]);
+      // Only one small dimension is not a 1x1 pixel -- the store's rule too.
+      expect(kinds(`<img src="/a.jpg" width="1" height="400">`)).toEqual(["image"]);
+      expect(kinds(`<img src="/a.jpg" width="1">`)).toEqual(["image"]);
+      // A host merely *mentioning* the tracker is not the tracker.
+      expect(kinds(`<img src="https://notvgwort.de/a.jpg">`)).toEqual(["image"]);
+      expect(kinds(`<img src="https://example.com/vgwort.de/a.jpg">`)).toEqual(["image"]);
+    });
+  });
+
   it("resolves links against baseUrl and strips unsafe hrefs", () => {
     const html = `
       <p>
