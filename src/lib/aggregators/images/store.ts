@@ -12,9 +12,10 @@ import {
   NON_IMAGE_RESPONSE,
   validateImageDataWithSharp,
 } from "./fetcher";
+import { isTrackingPixelSize } from "./tracking-pixel";
 
 export const IMAGE_REF_SCHEME = "yana-img://";
-export const TRACKING_PIXEL_MAX_DIMENSION = 1;
+export { TRACKING_PIXEL_MAX_DIMENSION } from "./tracking-pixel";
 
 export const NON_CONTENT_IMAGE = Symbol("NON_CONTENT_IMAGE");
 export type NonContentImage = typeof NON_CONTENT_IMAGE;
@@ -126,12 +127,7 @@ export async function storeImageBytes(
   // Still null means sharp could not measure these bytes at all. That is not
   // evidence of a tracking pixel, so they are stored, exactly as undecodable
   // bytes always were.
-  if (
-    width !== null &&
-    height !== null &&
-    width <= TRACKING_PIXEL_MAX_DIMENSION &&
-    height <= TRACKING_PIXEL_MAX_DIMENSION
-  ) {
+  if (width !== null && height !== null && isTrackingPixelSize(width, height)) {
     return null;
   }
 

@@ -2,6 +2,7 @@ import * as cheerio from "cheerio";
 import type { AnyNode, Element, Text } from "domhandler";
 import { YOUTUBE_EMBED_DOMAIN_ALTERNATION } from "../embeds/youtube-url";
 import { NEVER_CONTENT_TAGS } from "../extract/tags";
+import { isTrackingPixelSize } from "../images/tracking-pixel";
 import type { Block, EmbedBlock, ImageBlock, InlineRun, ListBlock } from "./types";
 
 // Re-exported so the callers that already have cheerio in their graph (both job
@@ -255,22 +256,26 @@ function selectContainer($: cheerio.CheerioAPI): AnyNode {
 const TRACKING_PIXEL_HOSTS = ["vgwort.de", "pixel.wp.com", "stats.wp.com"];
 
 /**
- * A `width`/`height` attribute that is a plain number (optionally `px`) and at
- * most 1. `100%`, `auto` and a missing attribute are "unknown", not small.
+ * A `width`/`height` attribute as a number, when it is a plain number
+ * (optionally `px`). `100%`, `auto` and a missing attribute are unknown.
  */
-function isPixelDimension(value: string): boolean {
+function declaredDimension(value: string): number | null {
   const match = /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(value);
-  return match !== null && Number(match[1]) <= 1;
+  return match ? Number(match[1]) : null;
 }
 
 /**
  * A tracking pixel is never content, so it never becomes an image block.
  * `storeImageBytes()` already refuses one at the *storage* layer, but body
  * images are referenced by their remote URL and never pass through it, so
- * the parser is the one place every aggregator's body images share.
+ * the parser applies the same size rule (`isTrackingPixelSize()`, one
+ * definition for both) to the declared attributes -- plus a host list, for
+ * the pixels that declare no size at all.
  */
 function isTrackingPixel(img: Element, resolved: string): boolean {
-  if (isPixelDimension(getAttr(img, "width")) || isPixelDimension(getAttr(img, "height"))) {
+  const width = declaredDimension(getAttr(img, "width"));
+  const height = declaredDimension(getAttr(img, "height"));
+  if (width !== null && height !== null && isTrackingPixelSize(width, height)) {
     return true;
   }
   let host: string;
