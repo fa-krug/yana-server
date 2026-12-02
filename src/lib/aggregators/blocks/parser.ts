@@ -243,6 +243,45 @@ function selectContainer($: cheerio.CheerioAPI): AnyNode {
   return $.root().get(0) as AnyNode;
 }
 
+/**
+ * Hosts that only ever serve counting pixels, never article content. VG Wort's
+ * `met.vgwort.de` is the one that motivated this: German publishers (Caschy's
+ * Blog, heise, Mein-MMO, ...) put its pixel in the article body, and stored as
+ * an image block it rendered as a tall empty gap on every client -- the client
+ * reserves room for an image it cannot size until it loads, and the 1x1 it
+ * then gets is invisible. Matched on the parsed hostname, as a suffix at a
+ * label boundary, never as a substring of the URL.
+ */
+const TRACKING_PIXEL_HOSTS = ["vgwort.de", "pixel.wp.com", "stats.wp.com"];
+
+/**
+ * A `width`/`height` attribute that is a plain number (optionally `px`) and at
+ * most 1. `100%`, `auto` and a missing attribute are "unknown", not small.
+ */
+function isPixelDimension(value: string): boolean {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(value);
+  return match !== null && Number(match[1]) <= 1;
+}
+
+/**
+ * A tracking pixel is never content, so it never becomes an image block.
+ * `storeImageBytes()` already refuses one at the *storage* layer, but body
+ * images are referenced by their remote URL and never pass through it, so
+ * the parser is the one place every aggregator's body images share.
+ */
+function isTrackingPixel(img: Element, resolved: string): boolean {
+  if (isPixelDimension(getAttr(img, "width")) || isPixelDimension(getAttr(img, "height"))) {
+    return true;
+  }
+  let host: string;
+  try {
+    host = new URL(resolved).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return TRACKING_PIXEL_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+}
+
 function imageBlock(img: Element, baseUrl: string): ImageBlock | null {
   const src = getAttr(img, "src") || getAttr(img, "data-src") || getAttr(img, "data-lazy-src");
   if (!src) {
@@ -250,6 +289,9 @@ function imageBlock(img: Element, baseUrl: string): ImageBlock | null {
   }
   const resolved = resolveUrl(src, baseUrl);
   if (!resolved) {
+    return null;
+  }
+  if (isTrackingPixel(img, resolved)) {
     return null;
   }
   return {
