@@ -926,6 +926,17 @@ isAdminRole(user.role))` in `src/app/(app)/page.tsx` — not a `Promise<User>`
   jobId-keyed, not user-keyed, and enforces no ownership of its own (see its
   module doc comment) — the filtering above is what stands between it and a
   non-admin subscribing to a job id that isn't theirs.
+- **Job history is kept for `RETENTION_JOB_DAYS` (7) and then pruned by the
+  nightly `retention` job** (`src/lib/jobs/handlers/retention.ts`). Before
+  that, `jobs` and `job_logs` grew without bound (a job row plus about one log
+  line per article, per feed, every aggregation) and a production database
+  reached 645 MB; because all database access is synchronous in the process
+  that serves HTTP, the cost showed up as `/health` timeouts. Only
+  `TERMINAL_JOB_STATUSES` rows go, in batches of `JOB_PRUNE_BATCH_SIZE` with
+  a yield between batches, and log lines go through the `ON DELETE CASCADE`.
+  Runs are pruned after their jobs, and only once no job refers to them. Keep
+  the window above one day: `scheduler.ts` finds today's `retention` job by
+  `createdAt` within the last 24 hours.
 - **Each feed's own `updateIntervalMinutes`/`concurrency` columns replaced a
   global setting and a hard-coded constant, respectively.**
   `feeds.updateIntervalMinutes` (default `30`; `0` disables automatic updates

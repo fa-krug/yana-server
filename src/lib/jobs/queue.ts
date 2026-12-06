@@ -45,6 +45,16 @@ export const AGGREGATE_HANDLER_JOB_KINDS = ["aggregate", "feed.update"] as const
 /** Every `jobs.status` that has not yet reached a terminal outcome. */
 export const NON_TERMINAL_JOB_STATUSES = ["pending", "running", "cancelling"] as const;
 
+/**
+ * Every `jobs.status` a job never leaves once it reaches it -- the states
+ * `complete()`, `fail()` and `cancelled()` write, each with `finishedAt`.
+ * Spelled out rather than derived as "`JOB_STATUSES` minus the list above":
+ * its one reader is the retention job's history prune, which deletes rows in
+ * these states, and a status added to `JOB_STATUSES` without being sorted into
+ * either list should be kept by that prune, not deleted by default.
+ */
+export const TERMINAL_JOB_STATUSES = ["completed", "failed", "cancelled"] as const;
+
 export function enqueue(
   kind: string,
   payload: Record<string, unknown> = {},
