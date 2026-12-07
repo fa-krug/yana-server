@@ -17,7 +17,7 @@ describe("applyPragmas", () => {
     const connection = new Database(":memory:");
 
     // foreign_keys is the one pragma here whose target value equals the driver
-    // default (better-sqlite3 13.0.2 ships it ON), so asserting it on a fresh
+    // default (better-sqlite3 13.2.0 ships it ON), so asserting it on a fresh
     // connection would hold with applyPragmas() deleted. Turning it off first
     // is what makes the assertion below about applyPragmas(). The other three
     // need no such setup -- measured on this pin, their defaults are
@@ -71,7 +71,7 @@ describe("applyPragmas", () => {
   it("turns foreign key enforcement on even when it starts off", () => {
     const connection = new Database(":memory:");
 
-    // The `= OFF` is what gives this test teeth. better-sqlite3 13.0.2 defaults
+    // The `= OFF` is what gives this test teeth. better-sqlite3 13.2.0 defaults
     // foreign_keys to ON (measured on this pin), so the earlier version of this
     // test -- which applied the pragmas to a fresh connection and asserted that
     // enforcement worked -- passed just as happily with applyPragmas() deleted.
