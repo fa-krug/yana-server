@@ -120,8 +120,9 @@ export type NewJob = typeof jobs.$inferInsert;
  * range scan, so no separate per-job sequence column is needed.
  *
  * Cascades with its job (`onDelete: "cascade"` below): `deleteJobs()`
- * (`src/lib/jobs/actions.ts`) is what deletes `jobs` rows -- a job's log
- * lines are removed in the same statement, never separately.
+ * (`src/lib/jobs/actions.ts`) and the `retention` job's history prune
+ * (`src/lib/jobs/handlers/retention.ts`) are what delete `jobs` rows -- a
+ * job's log lines are removed in the same statement, never separately.
  */
 export const jobLogs = sqliteTable(
   "job_logs",

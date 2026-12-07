@@ -26,6 +26,7 @@ describe("src/lib/jobs/handlers", () => {
   let queue: typeof import("../queue");
   let handlers: typeof import("./index");
   let store: typeof import("../../aggregators/images/store");
+  let retention: typeof import("./retention");
 
   beforeEach(async () => {
     vi.resetModules();
@@ -59,6 +60,7 @@ describe("src/lib/jobs/handlers", () => {
     queue = await import("../queue");
     handlers = await import("./index");
     store = await import("../../aggregators/images/store");
+    retention = await import("./retention");
   });
 
   afterEach(() => {
@@ -559,6 +561,206 @@ describe("src/lib/jobs/handlers", () => {
       const identifiers = remaining.map((a) => a.identifier);
       expect(identifiers).not.toContain("a1"); // user A's retention already ran
       expect(identifiers).toContain("b1"); // user B never reached
+    });
+  });
+
+  describe("retention: job history", () => {
+    const DAY_MS = 24 * 60 * 60_000;
+
+    /** `days` days ago, to the second (the column's own resolution). */
+    function daysAgo(days: number): Date {
+      return new Date(Math.floor((Date.now() - days * DAY_MS) / 1000) * 1000);
+    }
+
+    /** Inserts a job row directly, so its status and timestamps can be anything. */
+    function seedJob(
+      status: (typeof schema.JOB_STATUSES)[number],
+      options: {
+        finishedAt?: Date | null;
+        createdAt?: Date;
+        runId?: number;
+        logLines?: number;
+      } = {},
+    ): number {
+      return client.writeTransaction((db) => {
+        const { id } = db
+          .insert(schema.jobs)
+          .values({
+            kind: "aggregate",
+            status,
+            finishedAt: options.finishedAt ?? null,
+            createdAt: options.createdAt ?? new Date(),
+            runId: options.runId ?? null,
+          })
+          .returning({ id: schema.jobs.id })
+          .get();
+        for (let i = 0; i < (options.logLines ?? 0); i++) {
+          db.insert(schema.jobLogs)
+            .values({ jobId: id, stream: "stdout", line: `line ${i}` })
+            .run();
+        }
+        return id;
+      });
+    }
+
+    /** `n` old completed jobs with one log line each, inserted in chunks. */
+    function seedOldCompletedJobs(n: number): void {
+      const finishedAt = daysAgo(30);
+      client.writeTransaction((db) => {
+        for (let start = 0; start < n; start += 500) {
+          const size = Math.min(500, n - start);
+          const ids = db
+            .insert(schema.jobs)
+            .values(
+              Array.from({ length: size }, () => ({
+                kind: "aggregate",
+                status: "completed" as const,
+                finishedAt,
+              })),
+            )
+            .returning({ id: schema.jobs.id })
+            .all();
+          db.insert(schema.jobLogs)
+            .values(ids.map(({ id }) => ({ jobId: id, stream: "stdout", line: "done" })))
+            .run();
+        }
+      });
+    }
+
+    function jobIds(): number[] {
+      return client
+        .getDb()
+        .select({ id: schema.jobs.id })
+        .from(schema.jobs)
+        .all()
+        .map((row) => row.id);
+    }
+
+    function logCount(jobId?: number): number {
+      const rows = client.getDb().select().from(schema.jobLogs).all();
+      return jobId === undefined ? rows.length : rows.filter((r) => r.jobId === jobId).length;
+    }
+
+    it("splits every job status into exactly one of the terminal and non-terminal lists", () => {
+      expect([...queue.NON_TERMINAL_JOB_STATUSES, ...queue.TERMINAL_JOB_STATUSES].sort()).toEqual(
+        [...schema.JOB_STATUSES].sort(),
+      );
+    });
+
+    it("prunes old terminal jobs with their log lines and keeps recent or unfinished ones", async () => {
+      const oldCompleted = seedJob("completed", { finishedAt: daysAgo(8), logLines: 3 });
+      const oldFailed = seedJob("failed", { finishedAt: daysAgo(30), logLines: 2 });
+      const oldCancelled = seedJob("cancelled", { finishedAt: daysAgo(8) });
+      // A terminal row with no finishedAt falls back to createdAt.
+      const oldNoFinish = seedJob("completed", { createdAt: daysAgo(30), logLines: 1 });
+
+      const recentCompleted = seedJob("completed", { finishedAt: daysAgo(6), logLines: 1 });
+      // Created long ago but only just finished (a long backoff): kept.
+      const recentlyFinished = seedJob("failed", {
+        createdAt: daysAgo(30),
+        finishedAt: daysAgo(1),
+      });
+      const oldPending = seedJob("pending", { createdAt: daysAgo(30) });
+      const oldRunning = seedJob("running", { createdAt: daysAgo(30), logLines: 1 });
+      const oldCancelling = seedJob("cancelling", { createdAt: daysAgo(30) });
+
+      const job = makeJob("retention");
+      await handlers.getHandler("retention")!(job);
+
+      const remaining = jobIds();
+      for (const id of [oldCompleted, oldFailed, oldCancelled, oldNoFinish]) {
+        expect(remaining).not.toContain(id);
+        expect(logCount(id)).toBe(0);
+      }
+      for (const id of [
+        recentCompleted,
+        recentlyFinished,
+        oldPending,
+        oldRunning,
+        oldCancelling,
+        job.id,
+      ]) {
+        expect(remaining).toContain(id);
+      }
+      expect(logCount(recentCompleted)).toBe(1);
+      expect(logCount(oldRunning)).toBe(1);
+
+      expect(logLines(job.id)).toContain("pruned 4 finished jobs (6 log lines) and 0 runs");
+    });
+
+    it("prunes across more than one batch", async () => {
+      const total = retention.JOB_PRUNE_BATCH_SIZE * 2 + 5;
+      seedOldCompletedJobs(total);
+
+      const job = makeJob("retention");
+      await handlers.getHandler("retention")!(job);
+
+      expect(jobIds()).toEqual([job.id]);
+      expect(logCount()).toBe(logCount(job.id));
+      expect(logLines(job.id)).toContain(
+        `pruned ${total} finished jobs (${total} log lines) and 0 runs`,
+      );
+    });
+
+    it("stops between batches once cancellation is requested", async () => {
+      const total = retention.JOB_PRUNE_BATCH_SIZE * 2 + 5;
+      seedOldCompletedJobs(total);
+
+      // No userSettings rows, so the per-user loop never asks: the first call
+      // is before the first prune batch, the second before the next one.
+      vi.mocked(queue.isCancelRequested).mockReturnValueOnce(false).mockReturnValueOnce(true);
+
+      const job = makeJob("retention");
+      const { JobCancelledError } = await import("../errors");
+      await expect(handlers.getHandler("retention")!(job)).rejects.toThrow(JobCancelledError);
+
+      // Exactly one batch went, and it took its log lines with it.
+      const left = total - retention.JOB_PRUNE_BATCH_SIZE;
+      expect(jobIds().filter((id) => id !== job.id)).toHaveLength(left);
+      expect(logCount() - logCount(job.id)).toBe(left);
+    });
+
+    it("prunes old finished runs once none of their jobs remain", async () => {
+      seedUser("runs-user", "runs-user@example.com");
+
+      function seedRun(status: string, finishedAt: Date | null): number {
+        return client.writeTransaction(
+          (db) =>
+            db
+              .insert(schema.runs)
+              .values({ userId: "runs-user", status, totalJobs: 1, finishedAt })
+              .returning({ id: schema.runs.id })
+              .get().id,
+        );
+      }
+
+      // Its only job is old too, so both go.
+      const oldRun = seedRun("completed", daysAgo(8));
+      seedJob("completed", { finishedAt: daysAgo(8), runId: oldRun });
+      const oldFailedRun = seedRun("failed", daysAgo(30));
+
+      // Old, but a job that is kept still points at it.
+      const referencedRun = seedRun("completed", daysAgo(8));
+      const keptJob = seedJob("pending", { runId: referencedRun });
+
+      const recentRun = seedRun("completed", daysAgo(1));
+      const runningRun = seedRun("running", null);
+
+      const job = makeJob("retention");
+      await handlers.getHandler("retention")!(job);
+
+      const remainingRuns = client
+        .getDb()
+        .select({ id: schema.runs.id })
+        .from(schema.runs)
+        .all()
+        .map((row) => row.id);
+      expect(remainingRuns).not.toContain(oldRun);
+      expect(remainingRuns).not.toContain(oldFailedRun);
+      expect(remainingRuns).toEqual(expect.arrayContaining([referencedRun, recentRun, runningRun]));
+      expect(queue.getJob(keptJob)?.runId).toBe(referencedRun);
+
+      expect(logLines(job.id)).toContain("pruned 1 finished jobs (0 log lines) and 2 runs");
     });
   });
 
