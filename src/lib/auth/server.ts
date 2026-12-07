@@ -362,6 +362,14 @@ void auth.$context.catch((error: unknown) => {
  *
  * `role` bypasses `input: false` because that flag guards *request bodies*, not
  * server code; a caller here is already trusted.
+ *
+ * The second argument is Better Auth 1.7's `UserProvisioningSource`: it labels
+ * which authentication method produced the user, so a configured
+ * `user.validateUserInfo` hook can judge the right thing. Every caller here is
+ * trusted server code (the admin bootstrap, the admin user CRUD), never an
+ * endpoint, which is exactly what `"admin"` means; this application configures
+ * no such hook today, so the value is documentation rather than a gate -- but
+ * it has to be passed, and it has to be honest if one is ever added.
  */
 export async function createUserWithPassword(input: {
   email: string;
@@ -373,14 +381,17 @@ export async function createUserWithPassword(input: {
 }): Promise<User> {
   const ctx = await auth.$context;
 
-  const user = await ctx.internalAdapter.createUser<User>({
-    email: input.email,
-    name: input.name ?? "",
-    firstName: input.firstName ?? "",
-    lastName: input.lastName ?? "",
-    role: input.role ?? "user",
-    emailVerified: false,
-  });
+  const user = await ctx.internalAdapter.createUser<User>(
+    {
+      email: input.email,
+      name: input.name ?? "",
+      firstName: input.firstName ?? "",
+      lastName: input.lastName ?? "",
+      role: input.role ?? "user",
+      emailVerified: false,
+    },
+    { method: "admin" },
+  );
 
   await linkPasswordCredential({ userId: user.id, password: input.password });
 
