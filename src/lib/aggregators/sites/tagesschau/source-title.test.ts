@@ -51,6 +51,23 @@ describe("TagesschauAggregator sourceTitle", () => {
     expect(agg.sourceTitle).toBe("BR24-Überschrift");
   });
 
+  it("reports the BR24 headline in the bare-hash class spelling", async () => {
+    const { fetchHtml } = await import("../../http/fetcher");
+    vi.mocked(fetchHtml).mockResolvedValue(
+      `<html><body><article class="_3A8Kya_article"><section class="Y44zPW_wrapper">` +
+        `<h2 class="heading1 Y44zPW_title">BR24-Überschrift </h2>` +
+        `</section><section class="oQZvRW_section">` +
+        `<div class="ZDJi6a_richText body3"><p>Text.</p></div></section>` +
+        `<footer><h3 class="heading1 ETIDta_title">Verwandter Artikel</h3></footer>` +
+        `</article></body></html>`,
+    );
+
+    const agg = aggregatorFor();
+    await agg.fetchArticleContent("https://www.tagesschau.de/inland/regional/bayern/test-100.html");
+
+    expect(agg.sourceTitle).toBe("BR24-Überschrift");
+  });
+
   it("reports no source title when the page carries no matching headline", async () => {
     const { fetchHtml } = await import("../../http/fetcher");
     vi.mocked(fetchHtml).mockResolvedValue(`<html><body><p>No headline here.</p></body></html>`);

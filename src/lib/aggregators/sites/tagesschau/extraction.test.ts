@@ -44,17 +44,37 @@ const BR24_PAGE = `<html><body><main><article class="Article-module-scss-module_
     </div></section>
   </section>
   <footer>
-    <section><h2>Das könnte Sie auch interessieren</h2><article><h3>Kopfüber in Wiesn-Fahrgeschäft</h3></article></section>
+    <section><h2 class="RelatedArticles-module-scss-module__EHg0EW__title">Das könnte Sie auch interessieren</h2>
+      <article class="ArticleItemTeaser-module-scss-module__ETIDta__wrapper">
+        <h3 class="heading1 ArticleItemTeaser-module-scss-module__ETIDta__title">Kopfüber in Wiesn-Fahrgeschäft</h3>
+        <p class="body3 ArticleItemTeaser-module-scss-module__ETIDta__teaserText">Ein Fahrgast hing fest.</p>
+      </article></section>
     <section class="ArticleFooter-module-scss-module__rpHnHa__tagsSection"><h2>Schlagwörter</h2><ul><li><a href="/t">Oktoberfest</a></li></ul></section>
   </footer>
 </article></main></body></html>`;
 
-describe("extractTagesschauContent on a BR24 page", () => {
-  const $ = cheerio.load(extractTagesschauContent(BR24_PAGE));
+/**
+ * The same page in the class spelling BR24 switched to in late 2026: the
+ * module name is gone and only `<hash>_<local>` is left, with a `_` in front
+ * of a hash that starts with a digit (`_3A8Kya_article`). The hashes
+ * themselves did not change, which is what makes this a faithful conversion.
+ * Matching on the module name is what broke every redirected story at that
+ * switch.
+ */
+const BR24_PAGE_BARE_CLASSES = BR24_PAGE.replace(
+  /[A-Za-z]+-module-scss-module__([A-Za-z0-9_-]+?)__([A-Za-z]+)/g,
+  (_, hash: string, local: string) => `${/^[0-9]/.test(hash) ? "_" : ""}${hash}_${local}`,
+);
+
+describe.each([
+  ["module-name class spelling", BR24_PAGE],
+  ["bare-hash class spelling", BR24_PAGE_BARE_CLASSES],
+])("extractTagesschauContent on a BR24 page (%s)", (_, page) => {
+  const $ = cheerio.load(extractTagesschauContent(page));
   const text = $.text();
 
   it("recognises the page", () => {
-    expect(isBr24Page(cheerio.load(BR24_PAGE))).toBe(true);
+    expect(isBr24Page(cheerio.load(page))).toBe(true);
   });
 
   it("extracts the teaser and the article body, links intact", () => {
@@ -86,10 +106,24 @@ describe("extractTagesschauContent on a BR24 page", () => {
       "Europäische Perspektive",
       "Newsletter",
       "Das könnte Sie auch interessieren",
+      "Ein Fahrgast hing fest.",
       "Schlagwörter",
     ]) {
       expect(text).not.toContain(junk);
     }
+  });
+});
+
+describe("isBr24Page", () => {
+  it("recognises a BR24 page by its site name even when no rich text matches", () => {
+    const html = `<html><head><meta property="og:site_name" content="BR24"></head><body></body></html>`;
+    expect(isBr24Page(cheerio.load(html))).toBe(true);
+  });
+
+  it("checks the fixture conversion actually changed every class", () => {
+    expect(BR24_PAGE_BARE_CLASSES).not.toContain("-module-scss-module__");
+    expect(BR24_PAGE_BARE_CLASSES).toContain('class="_3A8Kya_article"');
+    expect(BR24_PAGE_BARE_CLASSES).toContain("A6SG_q_text");
   });
 });
 

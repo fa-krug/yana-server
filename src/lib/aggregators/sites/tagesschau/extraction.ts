@@ -78,16 +78,43 @@ function shouldSkipElement($: cheerio.CheerioAPI, el: Element): boolean {
  * BR24 page picks up the hero image's "Bild" label, its caption, the
  * "Bildrechte" credit and the "Schlagwörter" tag list instead of the article.
  *
- * BR24 is a Next.js app whose class names are CSS-module hashes
- * (`RichText-module-scss-module__ZDJi6a__richText`), so everything here
- * matches on the stable module-name prefix, never on the hash.
+ * BR24 is a Next.js app whose class names are CSS-module hashes, and it has
+ * shipped them in two spellings: `RichText-module-scss-module__ZDJi6a__richText`
+ * and, since late 2026, the bare `ZDJi6a_richText` (a hash starting with a
+ * digit gets a leading `_`: `_3A8Kya_article`). Matching on the module name
+ * broke the moment the second build dropped it -- detection failed, and every
+ * redirected story went back to the uncleaned generic fallback. So everything
+ * here matches on the *local* class name alone, which both spellings end in
+ * as `_<name>`, never on a hash or a module name, and anchors the rest on page
+ * structure.
  */
-const BR24_BODY = 'section[class*="ArticleBody-module"]';
-const BR24_RICH_TEXT = `${BR24_BODY} [class*="RichText-module"]`;
-const BR24_TEASER_TEXT = '[class*="ArticleModuleTeaser-module"] p[class*="ArticleItemTeaserText"]';
+function localClass(name: string): string {
+  return `[class*="_${name}"]`;
+}
+
+const BR24_RICH_TEXT = localClass("richText");
+/** The article's own headline. Related-article teasers use an `h3`. */
+const BR24_HEADLINE = `h2.heading1${localClass("title")}`;
+
+/** Rich-text modules outside the footer (related-articles rail, tag list). */
+function br24RichText($: cheerio.CheerioAPI) {
+  return $(BR24_RICH_TEXT).filter((_, el) => $(el).closest("footer").length === 0);
+}
 
 export function isBr24Page($: cheerio.CheerioAPI): boolean {
-  return $(BR24_RICH_TEXT).length > 0;
+  const siteName = $('meta[property="og:site_name"]').attr("content")?.trim();
+  return siteName === "BR24" || br24RichText($).length > 0;
+}
+
+/** The article's own headline, or `""` when there is none outside the footer. */
+export function br24Headline($: cheerio.CheerioAPI): string {
+  return br24HeadlineElement($).text().trim();
+}
+
+function br24HeadlineElement($: cheerio.CheerioAPI) {
+  return $(BR24_HEADLINE)
+    .filter((_, el) => $(el).closest("footer").length === 0)
+    .first();
 }
 
 /** Cross-links BR24 drops into the body as one-item lists ("Zum Artikel: ..."). */
@@ -105,12 +132,13 @@ function extractBr24Content($: cheerio.CheerioAPI): string {
   const $root = cheerio.load('<div data-sanitized-class="article-content"></div>');
   const $contentDiv = $root("div");
 
-  const teaser = $(BR24_TEASER_TEXT).first().text().trim();
+  // The standfirst is the paragraph right after the headline.
+  const teaser = br24HeadlineElement($).next("p").text().trim();
   if (teaser) {
     $contentDiv.append($root("<p></p>").text(teaser));
   }
 
-  $(BR24_RICH_TEXT).each((_, richText) => {
+  br24RichText($).each((_, richText) => {
     const $blocks = $(richText).children();
     // A rich-text module holding nothing but a heading is the label of the
     // video/audio module that follows it ("Video: ..."), which is not carried
