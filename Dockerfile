@@ -9,7 +9,7 @@
 FROM node:26-alpine AS deps
 WORKDIR /build
 
-# better-sqlite3@13.0.2 ships N-API prebuilds for all 8 platform/arch targets,
+# better-sqlite3@13.2.0 ships N-API prebuilds for all 8 platform/arch targets,
 # including linux musl (see prebuilds/linuxmusl-{x64,arm64}.node), so `npm ci`
 # does not actually compile it from source here -- this is probably dead
 # weight today. Kept anyway: it is confined to this stage, never reaches the
