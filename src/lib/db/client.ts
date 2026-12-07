@@ -41,7 +41,7 @@ export function applyPragmas(connection: Database.Database): void {
   // ordering exactly is the point.
   connection.pragma("page_size = 4096");
   // Explicit on purpose, and NOT because the driver leaves it off:
-  // better-sqlite3 13.0.2 already defaults this ON. Measured on this exact
+  // better-sqlite3 13.2.0 already defaults this ON. Measured on this exact
   // pin -- a fresh connection, file or `:memory:`, reads `PRAGMA foreign_keys`
   // as 1 before any pragma is applied -- so this line is not what switches
   // enforcement on today.
