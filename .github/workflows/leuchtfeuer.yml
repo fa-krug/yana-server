@@ -40,7 +40,7 @@ jobs:
       - name: API docs drift check
         run: npm run docs:api:check
       - name: Test
-        run: npm install --no-save --no-audit --no-fund @vitest/coverage-v8@4.1.10 && npm test -- --coverage.enabled --coverage.reporter=lcov
+        run: npm install --no-save --no-audit --no-fund @vitest/coverage-v8@4.1.12 && npm test -- --coverage.enabled --coverage.reporter=lcov
       - name: Dev boot smoke
         env:
           BETTER_AUTH_SECRET: ci-smoke-secret-not-used-outside-this-job
