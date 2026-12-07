@@ -152,14 +152,20 @@ describe("ensureAdminExists", () => {
     // a repair pass, `adminExists()` counts this row and every later boot
     // early-returns past it, forever.
     const ctx = await auth.$context;
-    await ctx.internalAdapter.createUser({
-      email: "admin@admin.com",
-      name: "Admin",
-      firstName: "Admin",
-      lastName: "",
-      role: "admin",
-      emailVerified: false,
-    });
+    await ctx.internalAdapter.createUser(
+      {
+        email: "admin@admin.com",
+        name: "Admin",
+        firstName: "Admin",
+        lastName: "",
+        role: "admin",
+        emailVerified: false,
+      },
+      // The same provisioning source `createUserWithPassword()` passes (Better
+      // Auth 1.7 requires it); this row is meant to be indistinguishable from
+      // the first half of that call.
+      { method: "admin" },
+    );
     expect(all<unknown>("SELECT id FROM accounts")).toHaveLength(0);
 
     await bootstrap.ensureAdminExists();
