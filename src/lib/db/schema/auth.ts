@@ -20,11 +20,25 @@ import { users } from "./users";
  *    (`credentialID`, capital `ID` and all); the `text("credential_id")`
  *    argument is free to stay snake_case, matching every other table here.
  * 2. **The field set comes from the installed version, not from memory.** These
- *    were read out of `getAuthTables()` in
+ *    were last read out of `getAuthTables()` in
  *    `@better-auth/core/dist/db/get-tables.mjs` and out of the passkey plugin's
- *    `schema.ts` (`@better-auth/passkey`) at better-auth 1.6.25. Re-read those
- *    two places on an upgrade; a field Better Auth writes but the table lacks
- *    throws `The field "x" does not exist in the "y" Drizzle schema`.
+ *    `schema.ts` (`@better-auth/passkey`) at better-auth 1.7.29, and the set is
+ *    byte-identical to the one read at 1.6.25 -- which is why that upgrade
+ *    needed no migration. Re-read those two places on an upgrade; a field Better
+ *    Auth writes but the table lacks throws `The field "x" does not exist in the
+ *    "y" Drizzle schema`.
+ *
+ *    Since 1.7 that duty has a machine counterpart. `advanced.database`
+ *    `validateSchema` defaults to **true**, and the Drizzle adapter diffs this
+ *    schema against `getAuthTables(options)` when the auth instance is first
+ *    used -- on every `/api/auth/*` request and every `auth.api.*` call, the
+ *    `internalAdapter` paths in `../auth/server.ts` included -- failing with a
+ *    `SchemaMismatchError` ("Drizzle schema mismatch / Missing columns"). It
+ *    compares Drizzle *property* names, so rule 1 above is exactly what it
+ *    checks. It also reports the other direction, `unexpected-required-column`,
+ *    for a NOT NULL column without a default that Better Auth no longer writes:
+ *    any column added to these tables that Better Auth does not own has to stay
+ *    nullable or defaulted.
  *
  * No `check()` constraints here, deliberately, unlike the ported tables. The
  * convention in CLAUDE.md exists to mirror what Django's SQLite backend

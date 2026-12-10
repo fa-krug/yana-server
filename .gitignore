@@ -52,6 +52,11 @@ lerna-debug.log*
 /out/
 /build/
 .vercel
+# Next 16.5 writes this block into AGENTS.md on every `next dev` / `next build`
+# (node_modules/next/dist/server/lib/generate-agent-files.js). Generated tooling
+# output, same class as next-env.d.ts below; the project's own agent instructions
+# are the hand-written CLAUDE.md.
+/AGENTS.md
 
 # TypeScript
 *.tsbuildinfo

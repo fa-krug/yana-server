@@ -77,7 +77,10 @@ describe("passkeyErrorKey", () => {
       null as unknown as WebAuthnErrorCode;
     void everyCodeStartsWithTheMatchedPrefix;
 
-    // And the runtime half, over the codes as of @simplewebauthn/browser 13.3.0.
+    // And the runtime half, over the codes as of @simplewebauthn/browser 13.3.0
+    // -- the version `@better-auth/passkey` depends on, and therefore the one
+    // whose union this pin has to describe (the devDependency is kept on that
+    // same major so the two cannot drift apart).
     const codes: WebAuthnErrorCode[] = [
       "ERROR_CEREMONY_ABORTED",
       "ERROR_INVALID_DOMAIN",

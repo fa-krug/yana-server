@@ -1,4 +1,8 @@
 import * as cheerio from "cheerio";
+// sharp 0.35 ships ESM type declarations, where the types are named exports
+// rather than members of the `sharp` namespace (`sharp.SharpOptions` no longer
+// resolves). Type-only, so nothing is imported at runtime.
+import type { SharpOptions } from "sharp";
 import sharp from "sharp";
 import { eq } from "drizzle-orm";
 
@@ -33,7 +37,7 @@ import { feeds } from "../db/schema";
  * `feed.logo` handler already treats `null` as "keep none", and rediscovery is
  * one job away -- never article content.
  */
-function sharpInput(input: Buffer, options?: sharp.SharpOptions) {
+function sharpInput(input: Buffer, options?: SharpOptions) {
   return sharp(input, { ...options, limitInputPixels: MAX_DECODE_PIXELS }).timeout({
     seconds: SHARP_TIMEOUT_SECONDS,
   });

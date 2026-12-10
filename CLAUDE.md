@@ -226,13 +226,19 @@ npm run lint && npm run format:check && npm run typecheck && npm test
   of the floating tag builds from it without pulling; `process.versions.brotli`
   cannot stand in for that check, since the fix was backported and still reads
   1.2.0. The one `overrides` entry
-  (`better-auth` → `better-sqlite3`) exists because better-auth 1.6.25 declares
-  a `peerOptional better-sqlite3@^12` it never loads (we use the Drizzle
-  adapter). Without the override `npm install` fails ERESOLVE against this
-  repo's 13.0.2 pin; with it, `npm ci` — what CI runs — resolves cleanly. That
-  version is a **hand-maintained duplicate** of the top-level `better-sqlite3`
-  pin: npm records it nowhere in the lockfile root, so bumping the dependency
-  without bumping the override leaves the two disagreeing. Change both together.
+  (`@esbuild-kit/core-utils` → `esbuild`) exists because drizzle-kit still
+  depends on the deprecated `@esbuild-kit/esm-loader`, whose `core-utils` pins
+  `esbuild@~0.18.20` — a release carrying GHSA-67mh-4wv8-2f99, fixed in 0.25.0 —
+  even though drizzle-kit's own code never loads it (it runs TS configs through
+  `tsx`). The override moves that unused copy onto the `esbuild` the tree
+  already has. npm applies an override only while _resolving_, so a new or
+  changed one silently does nothing to a subtree the lockfile already pins:
+  re-resolve it by uninstalling and reinstalling the parent (`drizzle-kit`, at
+  its pin), then confirm the nested version is gone from `package-lock.json`.
+  The `better-auth` → `better-sqlite3` override that used to be here is gone —
+  better-auth 1.7 no longer declares the
+  `peerOptional better-sqlite3@^12` it was written for, and with it removed the
+  tree resolves unchanged, `npm ls better-sqlite3` showing the single root pin.
 - **Database access is centralized.** `getDb()` from `@/lib/db/client` is the
   only place a connection is opened (a lazy singleton). Every write goes through
   `writeTransaction()` from the same module — never raw
@@ -926,17 +932,6 @@ isAdminRole(user.role))` in `src/app/(app)/page.tsx` — not a `Promise<User>`
   jobId-keyed, not user-keyed, and enforces no ownership of its own (see its
   module doc comment) — the filtering above is what stands between it and a
   non-admin subscribing to a job id that isn't theirs.
-- **Job history is kept for `RETENTION_JOB_DAYS` (7) and then pruned by the
-  nightly `retention` job** (`src/lib/jobs/handlers/retention.ts`). Before
-  that, `jobs` and `job_logs` grew without bound (a job row plus about one log
-  line per article, per feed, every aggregation) and a production database
-  reached 645 MB; because all database access is synchronous in the process
-  that serves HTTP, the cost showed up as `/health` timeouts. Only
-  `TERMINAL_JOB_STATUSES` rows go, in batches of `JOB_PRUNE_BATCH_SIZE` with
-  a yield between batches, and log lines go through the `ON DELETE CASCADE`.
-  Runs are pruned after their jobs, and only once no job refers to them. Keep
-  the window above one day: `scheduler.ts` finds today's `retention` job by
-  `createdAt` within the last 24 hours.
 - **Each feed's own `updateIntervalMinutes`/`concurrency` columns replaced a
   global setting and a hard-coded constant, respectively.**
   `feeds.updateIntervalMinutes` (default `30`; `0` disables automatic updates
