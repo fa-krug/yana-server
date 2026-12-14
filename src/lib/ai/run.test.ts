@@ -756,6 +756,66 @@ describe("applyAiToBlocks & AIClient processing", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
+    it("doubles the deadline after a timeout, up to the largest allowed timeout", async () => {
+      // Production: "response body could not be read: The operation was
+      // aborted due to timeout; retrying (attempt 2/3)" -- the second
+      // identical timeout in a row. A model streaming a whole article back
+      // takes as long the second time, so the retry gets more time instead.
+      const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+      const fetchMock = vi
+        .fn()
+        .mockRejectedValueOnce(timedOut())
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: () => Promise.reject(timedOut()),
+        } as unknown as Response)
+        .mockRejectedValueOnce(timedOut())
+        .mockResolvedValueOnce(answer("fourth attempt"));
+      globalThis.fetch = fetchMock;
+
+      const result = await new AIClient(openrouter({ aiRequestTimeout: 200 })).generateResponse(
+        "p",
+      );
+
+      expect(result).toEqual({ ok: true, text: "fourth attempt" });
+      expect(timeoutSpy.mock.calls.map(([ms]) => ms)).toEqual([200_000, 400_000, 600_000, 600_000]);
+      timeoutSpy.mockRestore();
+    });
+
+    it("keeps the deadline after a transport failure, which is not about time", async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+      globalThis.fetch = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError("fetch failed"))
+        .mockResolvedValueOnce(answer("second attempt"));
+
+      await new AIClient(openrouter({ aiRequestTimeout: 60 })).generateResponse("p");
+
+      expect(timeoutSpy.mock.calls.map(([ms]) => ms)).toEqual([60_000, 60_000]);
+      timeoutSpy.mockRestore();
+    });
+
+    it("reports a recovered retry as a note, not a warning", async () => {
+      // The retry is this client recovering on its own; only a failure the
+      // retries could not fix goes out as a warning.
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+      const log: string[] = [];
+      globalThis.fetch = vi
+        .fn()
+        .mockRejectedValueOnce(timedOut())
+        .mockResolvedValueOnce(answer("second attempt"));
+
+      await new AIClient(openrouter(), (m) => log.push(m)).generateResponse("p");
+
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(infoSpy.mock.calls.join("\n")).toContain("retrying with a");
+      expect(log.join("\n")).toContain("retrying with a");
+      warnSpy.mockRestore();
+      infoSpy.mockRestore();
+    });
+
     it("retries a request that times out before any headers arrive", async () => {
       const fetchMock = vi
         .fn()
@@ -837,6 +897,110 @@ describe("applyAiToBlocks & AIClient processing", () => {
       expect(line).toContain("no message content");
       expect(line).toContain("finish_reason: length");
       expect(line).toContain("reasoning");
+    });
+
+    /** A reasoning model that spent its whole output budget thinking. */
+    const reasoningExhausted = () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ finish_reason: "length", message: { content: "", reasoning: "Let me..." } }],
+        }),
+      }) as unknown as Response;
+
+    const sentBody = (fetchMock: ReturnType<typeof vi.fn>, call: number) =>
+      JSON.parse((fetchMock.mock.calls[call]?.[1] as { body: string }).body) as Record<
+        string,
+        unknown
+      >;
+
+    it("retries once with reasoning capped when the model spent its budget thinking", async () => {
+      // The production log: "AI provider answered with no message content
+      // (finish_reason: length); the answer carried only a 'reasoning'
+      // field", and the article kept its original content. The retry caps
+      // the thinking so the answer has room.
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(reasoningExhausted())
+        .mockResolvedValueOnce(answer('{"title":"t"}'));
+      globalThis.fetch = fetchMock;
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(sentBody(fetchMock, 0)).not.toHaveProperty("reasoning");
+      expect(sentBody(fetchMock, 1)).toMatchObject({
+        reasoning: { effort: "low" },
+        response_format: { type: "json_object" },
+        provider: { require_parameters: true },
+      });
+    });
+
+    it("retries once with reasoning capped when the answer stopped with only reasoning", async () => {
+      // The second production shape: `finish_reason: "stop"`, empty
+      // `content`, a populated `reasoning` -- the model finished, but all it
+      // produced was classified as thinking.
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{ finish_reason: "stop", message: { content: "", reasoning: "So..." } }],
+          }),
+        } as unknown as Response)
+        .mockResolvedValueOnce(answer('{"title":"t"}'));
+      globalThis.fetch = fetchMock;
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(sentBody(fetchMock, 1)).toMatchObject({ reasoning: { effort: "low" } });
+    });
+
+    it("retries a reasoning-exhausted answer only once", async () => {
+      const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());
+      globalThis.fetch = fetchMock;
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: false, reason: "providerError" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not retry an empty answer that did not stop on length", async () => {
+      // Nothing about the request explains it, so a changed request would
+      // not fix it either.
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ finish_reason: "stop", message: { content: "" } }] }),
+      } as unknown as Response);
+      globalThis.fetch = fetchMock;
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: false, reason: "providerError" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not retry a reasoning-exhausted answer from a provider with no reasoning control", async () => {
+      const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());
+      globalThis.fetch = fetchMock;
+      const settings = makeSettings({
+        activeAiProvider: "deepseek",
+        deepseekEnabled: true,
+        deepseekApiKey: "sk-test",
+        aiMaxRetries: 0,
+      } as Partial<AiRuntimeSettings>);
+
+      const result = await new AIClient(settings).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: false, reason: "providerError" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it("logs the provider's own error.message on a refused status", async () => {

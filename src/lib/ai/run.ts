@@ -3,6 +3,7 @@ import type { Block } from "@/lib/aggregators/blocks/types";
 import type { UserSettings } from "@/lib/db/schema";
 
 import { blocksToText, textToBlocks } from "./block-text";
+import { AI_ADVANCED_BOUNDS } from "./bounds";
 import { AI_COLUMNS, activeProvider, resolveModel } from "./columns";
 import type { AiProviderKey } from "./providers";
 import {
@@ -116,9 +117,34 @@ function describeError(err: unknown): string {
  */
 function isTransientRequestError(err: unknown): boolean {
   if (err instanceof TypeError) return true;
-  if (typeof err !== "object" || err === null || !("name" in err)) return false;
-  const name = (err as { name: unknown }).name;
-  return name === "TimeoutError" || name === "AbortError";
+  return isTimeoutError(err) || errorName(err) === "AbortError";
+}
+
+function errorName(err: unknown): unknown {
+  if (typeof err !== "object" || err === null || !("name" in err)) return undefined;
+  return (err as { name: unknown }).name;
+}
+
+/** `AbortSignal.timeout()` firing -- on the request or during the body read. */
+function isTimeoutError(err: unknown): boolean {
+  return errorName(err) === "TimeoutError";
+}
+
+/**
+ * The deadline for the attempt after one that timed out: twice the last one,
+ * never past the largest `aiRequestTimeout` an operator may set.
+ *
+ * A timeout is not a transient failure the way a dropped connection is. On a
+ * rewrite request the slow part is the model streaming a whole article back,
+ * and that takes as long on the second attempt as on the first -- so a retry
+ * under the *same* deadline times out at the same point and spends the whole
+ * retry budget re-buying a request that cannot finish. Production showed
+ * exactly that: "response body could not be read: The operation was aborted
+ * due to timeout; retrying (attempt 2/3)", the second identical timeout in a
+ * row.
+ */
+function extendedDeadline(seconds: number): number {
+  return Math.min(seconds * 2, AI_ADVANCED_BOUNDS.requestTimeout.max);
 }
 
 /**
@@ -199,6 +225,14 @@ const PROVIDER_REQUESTS: Record<
      * See the `openrouter` entry.
      */
     jsonModeBody?: AiRequestBody;
+    /**
+     * Extra top-level request fields for **one** retry, sent only after an
+     * answer came back with no content and either `finish_reason: "length"`
+     * or a populated `reasoning` field -- a reasoning model that spent its
+     * answer thinking. See the `openrouter` entry. Absent means such an
+     * answer is a plain failure.
+     */
+    reasoningExhaustedRetryBody?: AiRequestBody;
   }
 > = {
   openai: {
@@ -238,6 +272,24 @@ const PROVIDER_REQUESTS: Record<
     // request carries nothing a model could lack, and a pinned model without
     // `temperature` support must keep working on `POST /api/v1/ai/prompt`.
     jsonModeBody: { provider: { require_parameters: true } },
+    // A reasoning model behind OpenRouter can spend its *entire* output
+    // budget on `reasoning` and stop with `finish_reason: "length"` and an
+    // empty `content` -- OpenRouter's own docs name exactly that shape, and
+    // the reasoning tokens are billed regardless. Production has also shown
+    // `finish_reason: "stop"` with everything in `reasoning`: the model
+    // finished, but its whole output was classified as thinking. A capped
+    // retry is the same answer to both, and with `openrouter/free` it is
+    // also a fresh routing draw. No output cap is sent (see
+    // `callOpenaiCompatible()`), so the budget it exhausted is the routed-to
+    // endpoint's own default, which this stage cannot raise. What it can do
+    // is cap the thinking: `effort: "low"` bounds reasoning to roughly a
+    // fifth of that budget, leaving the rest for the answer. Sent only on the
+    // retry rather than on every request, because with `require_parameters`
+    // on a `jsonMode` request a `reasoning` field would also narrow routing
+    // to reasoning-capable endpoints, and nothing about the ordinary case
+    // needs that. Not `effort: "none"`: a model whose reasoning is mandatory
+    // rejects it outright.
+    reasoningExhaustedRetryBody: { reasoning: { effort: "low" } },
   },
 };
 
@@ -270,6 +322,17 @@ export class AIClient {
    * doing nothing. */
   private warn(message: string): void {
     console.warn(message);
+    this.onLog?.(message);
+  }
+
+  /**
+   * A step this client is recovering from on its own -- a retry about to be
+   * made. It belongs in the job log, where an operator reads why a run was
+   * slow, but it is not a failure, so it does not go out as a warning; the
+   * failure, if the recovery does not work, is reported by {@link warn}.
+   */
+  private note(message: string): void {
+    console.info(message);
     this.onLog?.(message);
   }
 
@@ -319,6 +382,7 @@ export class AIClient {
     const maxRetryTime = MAX_RETRY_TIME_SECONDS;
 
     const startTime = Date.now();
+    let deadlineSeconds = timeoutSeconds;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       let response: Response;
@@ -345,7 +409,7 @@ export class AIClient {
           // the body, since aborting the signal after `fetch()` resolves but
           // before the body is fully read aborts that read too -- which is
           // why that read happens below, inside this loop.
-          signal: AbortSignal.timeout(timeoutSeconds * 1000),
+          signal: AbortSignal.timeout(deadlineSeconds * 1000),
         });
       } catch (err: unknown) {
         // A `fetch()` rejection is a `TypeError` (undici's `"fetch failed"`,
@@ -356,8 +420,9 @@ export class AIClient {
         // `requests`' `raise_for_status()` idiom, where a non-2xx response
         // *is* a raised exception). Both are transient, so both retry.
         if (isTransientRequestError(err) && attempt < maxRetries) {
-          this.warn(
-            `AI API request error: ${describeError(err)}; retrying (attempt ${attempt + 1}/${maxRetries})`,
+          if (isTimeoutError(err)) deadlineSeconds = extendedDeadline(deadlineSeconds);
+          this.note(
+            `AI API request error: ${describeError(err)}; retrying with a ${deadlineSeconds}s deadline (attempt ${attempt + 1}/${maxRetries})`,
           );
           continue;
         }
@@ -370,8 +435,9 @@ export class AIClient {
           return await response.json();
         } catch (err: unknown) {
           if (isTransientRequestError(err) && attempt < maxRetries) {
-            this.warn(
-              `AI API response body could not be read: ${describeError(err)}; retrying (attempt ${attempt + 1}/${maxRetries})`,
+            if (isTimeoutError(err)) deadlineSeconds = extendedDeadline(deadlineSeconds);
+            this.note(
+              `AI API response body could not be read: ${describeError(err)}; retrying with a ${deadlineSeconds}s deadline (attempt ${attempt + 1}/${maxRetries})`,
             );
             continue;
           }
@@ -533,6 +599,7 @@ export class AIClient {
           jsonMode,
           timeout,
           entry.jsonModeBody,
+          entry.reasoningExhaustedRetryBody,
         );
     }
   }
@@ -551,6 +618,7 @@ export class AIClient {
     jsonMode: boolean,
     timeout: number,
     jsonModeBody?: AiRequestBody,
+    reasoningExhaustedRetryBody?: AiRequestBody,
   ): Promise<string | null> {
     const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
     const headers = {
@@ -578,8 +646,40 @@ export class AIClient {
       Object.assign(data, jsonModeBody);
     }
 
+    const first = await this.readChatCompletion(url, headers, data, timeout);
+    if (first.content !== null) return first.content;
+    if (!first.spentOnReasoning || !reasoningExhaustedRetryBody) return null;
+
+    // **One** retry, with the thinking capped. A model that spent its answer
+    // reasoning will do so again on an identical request, so asking again
+    // unchanged would only double the bill for the same empty answer.
+    this.note("Retrying once with reasoning effort capped, so the answer has room.");
+    const retry = await this.readChatCompletion(
+      url,
+      headers,
+      { ...data, ...reasoningExhaustedRetryBody },
+      timeout,
+    );
+    return retry.content;
+  }
+
+  /**
+   * One `/chat/completions` exchange, through {@link requestWithRetry}, read
+   * down to its message `content` -- or `null` with the reason logged.
+   * `spentOnReasoning` marks the empty answers a changed request can fix:
+   * no content, and either `finish_reason: "length"` (the budget ran out
+   * mid-thought) or a populated `reasoning` field (the model finished --
+   * `finish_reason: "stop"` -- but everything it produced was classified as
+   * reasoning, which production has shown on its own as well).
+   */
+  private async readChatCompletion(
+    url: string,
+    headers: Record<string, string>,
+    data: AiRequestBody,
+    timeout: number,
+  ): Promise<{ content: string | null; spentOnReasoning: boolean }> {
     const body = await this.requestWithRetry(url, headers, data, timeout);
-    if (body === null) return null;
+    if (body === null) return { content: null, spentOnReasoning: false };
 
     // **A 200 is not an answer until it has a message in it.** Both of these
     // used to collapse into `result?.choices?.[0]?.message?.content ?? null`
@@ -594,7 +694,7 @@ export class AIClient {
     const inBodyError = providerErrorIn(body);
     if (inBodyError !== null) {
       this.warn(`AI provider answered 200 but reported an error: ${inBodyError}`);
-      return null;
+      return { content: null, spentOnReasoning: false };
     }
     const choice = (body as ChatCompletionBody).choices?.[0];
     const content = choice?.message?.content;
@@ -608,9 +708,9 @@ export class AIClient {
           (reasoning ? "; the answer carried only a 'reasoning' field" : "") +
           ".",
       );
-      return null;
+      return { content: null, spentOnReasoning: finishReason === "length" || reasoning };
     }
-    return content;
+    return { content, spentOnReasoning: false };
   }
 
   /** Anthropic's Messages API envelope -- distinct from every other provider's. */
