@@ -8,7 +8,12 @@ vi.mock("../../images/extractor", async () => {
 });
 
 import { extractImages } from "../../images/extractor";
-import { extractHeaderImageUrl, extractRedditVideoPreview, extractThumbnailUrl } from "./images";
+import {
+  extractHeaderImageUrl,
+  extractRedditVideoPreview,
+  extractThumbnailUrl,
+  isRedditPageUrl,
+} from "./images";
 
 describe("extractHeaderImageUrl", () => {
   afterEach(() => {
@@ -69,12 +74,66 @@ describe("extractHeaderImageUrl", () => {
     expect(extractImages).toHaveBeenCalledWith("https://example.com/thing", true);
   });
 
+  it("never scrapes a link post that points at a page on Reddit itself", async () => {
+    // The shape that was logged in production: a post linking to its own
+    // subreddit's flair search, which has no og:image and sits behind Reddit's
+    // block page for unauthenticated fetches.
+    const post = new RedditPostData({
+      url: "https://www.reddit.com/r/NintendoSwitch/search?q=flair%3Ashow-off&amp;restrict_sr=on&amp;sort=new&amp;t=all",
+      is_self: false,
+    });
+
+    const result = await extractHeaderImageUrl(post);
+    expect(result).toBeNull();
+    expect(extractImages).not.toHaveBeenCalled();
+  });
+
+  it("skips Reddit links in selftext and scrapes the first external one instead", async () => {
+    vi.mocked(extractImages).mockResolvedValue({
+      imageUrl: "https://example.com/scraped.png",
+      imageData: Buffer.from(""),
+      contentType: "image/png",
+    });
+    const post = new RedditPostData({
+      is_self: true,
+      selftext:
+        "more at https://www.reddit.com/r/NintendoSwitch/search?q=flair%3Ashow-off " +
+        "and https://example.com/thing",
+    });
+
+    const result = await extractHeaderImageUrl(post);
+    expect(result).toBe("https://example.com/scraped.png");
+    expect(extractImages).toHaveBeenCalledTimes(1);
+    expect(extractImages).toHaveBeenCalledWith("https://example.com/thing", true);
+  });
+
   it("returns null when nothing matches and the page scrape finds nothing", async () => {
     vi.mocked(extractImages).mockResolvedValue(null);
     const post = new RedditPostData({ url: "https://example.com/article", is_self: false });
 
     const result = await extractHeaderImageUrl(post);
     expect(result).toBeNull();
+  });
+});
+
+describe("isRedditPageUrl", () => {
+  it.each([
+    "https://www.reddit.com/r/NintendoSwitch/search?q=flair%3Ashow-off",
+    "https://reddit.com/r/NintendoSwitch/wiki/rules",
+    "https://old.reddit.com/r/NintendoSwitch/comments/abc123/title/",
+    "https://redd.it/abc123",
+  ])("treats %s as a Reddit page", (url) => {
+    expect(isRedditPageUrl(url)).toBe(true);
+  });
+
+  it.each([
+    "https://i.redd.it/abc.png",
+    "https://preview.redd.it/abc.jpg?width=640",
+    "https://example.com/?ref=reddit.com",
+    "https://notreddit.com/r/x",
+    "not a url",
+  ])("does not treat %s as a Reddit page", (url) => {
+    expect(isRedditPageUrl(url)).toBe(false);
   });
 });
 
