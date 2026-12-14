@@ -189,9 +189,10 @@ export async function extractHeaderImageUrl(post: RedditPostData): Promise<strin
     }
 
     // Priority 5: link post with no Reddit-supplied image -- scrape the linked page's og:image.
+    // Never a page on Reddit itself (see isRedditPageUrl()).
     if (post.url && !post.is_self) {
       const decodedUrl = decodeHtmlEntitiesInUrl(post.url);
-      if (!isRedditCommentsUrl(decodedUrl)) {
+      if (!isRedditPageUrl(decodedUrl)) {
         const pageImage = await extractImages(decodedUrl, true);
         if (pageImage?.imageUrl) return pageImage.imageUrl;
       }
@@ -201,6 +202,26 @@ export async function extractHeaderImageUrl(post: RedditPostData): Promise<strin
   } catch {
     return null;
   }
+}
+
+/**
+ * True for a page on Reddit itself -- a post permalink, a subreddit, its search
+ * or wiki, a `redd.it` short link. Scraping one for an og:image is never worth
+ * the request: Reddit's edge answers an unauthenticated page fetch with a block
+ * page, and the pages a post links to internally (a flair search, the rules
+ * wiki) carry no image of their own anyway -- so every such scrape ended in a
+ * logged "could not extract an image" failure. Reddit's media hosts
+ * (`i.redd.it`, `preview.redd.it`, `v.redd.it`) are subdomains of `redd.it`,
+ * not `redd.it` itself, so they do not match and are handled above as images.
+ */
+export function isRedditPageUrl(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return host === "reddit.com" || host.endsWith(".reddit.com") || host === "redd.it";
 }
 
 /** True for a Reddit post permalink -- an internal link, never a header image. */
@@ -292,7 +313,7 @@ async function extractImageUrlFromSelftext(post: RedditPostData): Promise<string
     ) {
       return url;
     }
-    if (firstLink === null && !isTwitterUrl(url)) {
+    if (firstLink === null && !isTwitterUrl(url) && !isRedditPageUrl(url)) {
       firstLink = url;
     }
   }
