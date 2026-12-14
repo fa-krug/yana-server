@@ -207,10 +207,20 @@ describe("ImageExtractor logging when no image comes back", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("still warns when the page could not be fetched", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () => new Response("gone", { status: 404 }),
-    );
+  // The production case: a Nintendo support page linked from an article
+  // answered with an error, and every aggregation run reported it as an ERROR
+  // although nothing here could ever fix someone else's dead page.
+  it.each([
+    ["a 404", async () => new Response("gone", { status: 404 })],
+    ["a 403", async () => new Response("blocked", { status: 403 })],
+    [
+      "a network failure",
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+  ])("reports a page that answered %s as info, not as a warning", async (_label, answer) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(answer);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const onLog = vi.fn();
@@ -218,12 +228,36 @@ describe("ImageExtractor logging when no image comes back", () => {
     const result = await extractImages("https://blog.example.com/missing", true, onLog);
 
     expect(result).toBeNull();
-    expect(info).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
     const message =
-      "[images] could not extract an image from https://blog.example.com/missing " +
-      "(the page could not be fetched)";
-    expect(warn).toHaveBeenCalledWith(message);
+      "[images] no image from https://blog.example.com/missing: the page did not load";
+    expect(info).toHaveBeenCalledWith(message);
     expect(onLog).toHaveBeenCalledWith(message);
+  });
+
+  it("still warns when a strategy throws", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response("gone", { status: 404 }),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const extractor = new ImageExtractor();
+    // The first strategy handles a direct image URL; make it throw.
+    const strategies = (
+      extractor as unknown as { strategies: Array<{ canHandle: unknown; extract: unknown }> }
+    ).strategies;
+    strategies[0].canHandle = () => true;
+    strategies[0].extract = async () => {
+      throw new Error("boom");
+    };
+
+    const result = await extractor.extractImageFromUrl("https://blog.example.com/missing", true);
+
+    expect(result).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      "[images] could not extract an image from https://blog.example.com/missing " +
+        "(a strategy failed)",
+    );
   });
 });
 
