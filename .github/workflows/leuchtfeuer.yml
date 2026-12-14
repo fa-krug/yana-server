@@ -14,8 +14,8 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: leuchtfeuer-${{ github.ref }}
-  cancel-in-progress: true
+  group: leuchtfeuer-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   LEUCHTFEUER_URL: ${{ vars.LEUCHTFEUER_URL || secrets.LEUCHTFEUER_URL }}
   LEUCHTFEUER_TOKEN: ${{ secrets.LEUCHTFEUER_TOKEN }}
@@ -148,24 +148,40 @@ jobs:
           mkdir -p "$LF_REPORTS" .leuchtfeuer/logs
           mkdir -p .leuchtfeuer/cache && export npm_config_cache="$PWD/.leuchtfeuer/cache/npm"
           # Install for ESLint, TypeScript (tsc --noEmit)
-          { if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci --ignore-scripts --no-audit --no-fund; elif [ -f package.json ]; then npm install --ignore-scripts --no-audit --no-fund --no-package-lock; fi
+          { lf_ok=0; for lf_d in $(find . -maxdepth 5 -type d \( -name node_modules -o -name '.?*' -o -name dist -o -name build -o -name vendor -o -name coverage -o -name out \) -prune -o -type f \( -name package.json -o -name package-lock.json -o -name npm-shrinkwrap.json \) -print | grep -v '[[:space:]*?[]' | sort | awk '{ d = $0; sub(/\/[^\/]*$/, "", d); if ($0 ~ /\/package\.json$/) p[++n] = d; else l[d] = 1 } END { for (i = 1; i <= n; i++) { t = 1; for (j = 1; j <= n; j++) if (j != i && index(p[i], p[j] "/") == 1) t = 0; if (t || l[p[i]]) print p[i] } }'); do (cd "$lf_d" && if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund --no-package-lock; fi) || lf_ok=1; done; [ "$lf_ok" = 0 ]
           } || { : > .leuchtfeuer/logs/eslint.failed; : > .leuchtfeuer/logs/tsc.failed; }
           # Install for ESLint
-          { npm install --no-save --no-audit --no-fund @microsoft/eslint-formatter-sarif@3.1.0
+          { npm install --no-save --no-audit --no-fund --prefix /tmp/lf-eslint @microsoft/eslint-formatter-sarif@3.1.0
           } || : > .leuchtfeuer/logs/eslint.failed
           lf_par="${LF_PARALLEL:-$(nproc 2>/dev/null || echo 2)}"; [ -n "${LF_PARALLEL:-}" ] || [ "$lf_par" -le 4 ] || lf_par=4; lf_n=0
           # ESLint 10.14.0
           if [ ! -f .leuchtfeuer/logs/eslint.failed ]; then
-          ( { npx eslint . -f @microsoft/eslint-formatter-sarif -o "$LF_REPORTS/eslint.sarif" || true
+          ( { lf_out="$PWD/$LF_REPORTS"; lf_fmt=/tmp/lf-eslint/node_modules/@microsoft/eslint-formatter-sarif/sarif.js; lf_eslint_version=""; lf_bad=""
+          lf_eslint() { if [ -n "$lf_bin" ]; then "$lf_bin" "$@"; else npx --yes eslint@10.14.0 "$@"; fi; }
+          set -- $(find . -maxdepth 5 -type d \( -name node_modules -o -name '.?*' -o -name dist -o -name build -o -name vendor -o -name coverage -o -name out \) -prune -o -type f \( -name 'eslint.config.[cm][jt]s' -o -name 'eslint.config.[jt]s' -o -name .eslintrc -o -name '.eslintrc.*' \) -print | sed 's|/[^/]*$||' | grep -v '[[:space:]*?[]' | sort -u | awk '{ for (i = 1; i <= n; i++) if (index($0, k[i] "/") == 1) next; k[++n] = $0; print }')
+          lf_i=0; for lf_d in "$@"; do
+            lf_i=$((lf_i + 1)); lf_f="$lf_out/eslint.sarif"; [ "$#" -eq 1 ] || lf_f="$lf_out/eslint.$lf_i.sarif"
+            lf_bin=""; lf_p="$lf_d"; while [ -z "$lf_bin" ]; do if [ -x "$lf_p/node_modules/.bin/eslint" ]; then lf_bin="$PWD/$lf_p/node_modules/.bin/eslint"; elif [ "$lf_p" = . ]; then break; else lf_p="$(dirname "$lf_p")"; fi; done
+            [ -n "$lf_eslint_version" ] || lf_eslint_version="$(cd "$lf_d" && lf_eslint --version 2>/dev/null)" || true
+            (cd "$lf_d" && lf_eslint . -f "$lf_fmt" -o "$lf_f") || [ $? -eq 1 ] || lf_bad="$lf_bad $lf_d"
+          done
+          if [ -n "$lf_bad" ]; then rm -f "$lf_out"/eslint.sarif "$lf_out"/eslint.[0-9]*.sarif; echo "ESLint failed in$lf_bad: no ESLint report" >&2; fi
+          if [ "$#" -eq 0 ]; then echo "No ESLint config (eslint.config.* or .eslintrc*): ESLint skipped"; fi
           } || : > .leuchtfeuer/logs/eslint.failed
-          { npx eslint --version; } > "$LF_REPORTS/eslint.version" 2>&1 || true ) > .leuchtfeuer/logs/eslint.log 2>&1 &
+          { echo "$lf_eslint_version"; } > "$LF_REPORTS/eslint.version" 2>&1 || true ) > .leuchtfeuer/logs/eslint.log 2>&1 &
           lf_n=$((lf_n + 1)); [ "$lf_n" -lt "$lf_par" ] || { wait; lf_n=0; }
           fi
           # TypeScript (tsc --noEmit) 7.0.2
           if [ ! -f .leuchtfeuer/logs/tsc.failed ]; then
-          ( { npx tsc --noEmit --pretty false > "$LF_REPORTS/tsc.txt" || true
+          ( { lf_out="$PWD/$LF_REPORTS"; lf_tsc_version=""
+          lf_tsc() { if [ -n "$lf_bin" ]; then "$lf_bin" "$@"; else npx --yes -p typescript@7.0.2 tsc "$@"; fi; }
+          for lf_c in $(find . -maxdepth 5 -type d \( -name node_modules -o -name '.?*' -o -name dist -o -name build -o -name vendor -o -name coverage -o -name out \) -prune -o -type f -name tsconfig.json -print | grep -v '[[:space:]*?[]' | sort); do
+            lf_d="$(dirname "$lf_c")"; lf_bin=""; lf_p="$lf_d"; while [ -z "$lf_bin" ]; do if [ -x "$lf_p/node_modules/.bin/tsc" ]; then lf_bin="$PWD/$lf_p/node_modules/.bin/tsc"; elif [ "$lf_p" = . ]; then break; else lf_p="$(dirname "$lf_p")"; fi; done
+            [ -n "$lf_tsc_version" ] || lf_tsc_version="$(lf_tsc --version 2>/dev/null)" || true
+            lf_tsc --noEmit --pretty false -p "$lf_c" >> "$lf_out/tsc.txt" || true
+          done
           } || : > .leuchtfeuer/logs/tsc.failed
-          { npx tsc --version; } > "$LF_REPORTS/tsc.version" 2>&1 || true ) > .leuchtfeuer/logs/tsc.log 2>&1 &
+          { echo "$lf_tsc_version"; } > "$LF_REPORTS/tsc.version" 2>&1 || true ) > .leuchtfeuer/logs/tsc.log 2>&1 &
           lf_n=$((lf_n + 1)); [ "$lf_n" -lt "$lf_par" ] || { wait; lf_n=0; }
           fi
           # jscpd 5.4.3
@@ -376,6 +392,12 @@ jobs:
       with:
         pattern: lf-report-*
         path: .leuchtfeuer/reports
+        merge-multiple: true
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      continue-on-error: true
+      with:
+        pattern: lf-test-*
+        path: .leuchtfeuer/tests
         merge-multiple: true
     - name: Upload to Leuchtfeuer and check the quality gate
       run: |-
