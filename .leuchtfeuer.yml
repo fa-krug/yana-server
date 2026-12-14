@@ -43,6 +43,7 @@ ignore: []
 #    reason: "assert is fine in tests"
 reports:
   junit: []
-  coverage: []
+  coverage:
+    - {format: lcov, path: ".leuchtfeuer/tests/*/lcov/*.info"}
 secrets:
   full_history: false
