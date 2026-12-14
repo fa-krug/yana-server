@@ -42,7 +42,8 @@ ignore: []
 #    paths: ["tests/**"]
 #    reason: "assert is fine in tests"
 reports:
-  junit: []
+  junit:
+    - ".leuchtfeuer/tests/*/junit/*.xml"
   coverage:
     - {format: lcov, path: ".leuchtfeuer/tests/*/lcov/*.info"}
 secrets:
