@@ -68,6 +68,9 @@ export class ImageExtractor {
     }
 
     const context: ImageExtractionContext = { url, isHeaderImage };
+    // Whether anything actually went wrong, as opposed to every strategy
+    // looking and finding nothing. Only the former is worth a warning.
+    let failure: string | null = null;
 
     // Try strategies that don't require HTML page fetching first
     for (const strategy of this.strategies.slice(0, 3)) {
@@ -75,7 +78,9 @@ export class ImageExtractor {
       try {
         const result = await strategy.extract(context);
         if (result) return result;
-      } catch {}
+      } catch {
+        failure ??= "a strategy failed";
+      }
     }
 
     // Parse the page HTML for the meta tag & page image strategies -- reusing
@@ -90,20 +95,36 @@ export class ImageExtractor {
           try {
             const result = await strategy.extract(context);
             if (result) return result;
-          } catch {}
+          } catch {
+            failure ??= "a strategy failed";
+          }
         }
+      } else {
+        failure ??= "the page could not be fetched";
       }
-    } catch {}
+    } catch {
+      failure ??= "the page could not be parsed";
+    }
 
-    // Every strategy either could not handle this URL, threw (swallowed
-    // above), or found nothing -- log the definitive failure so it is
-    // visible instead of looking like an unrelated no-op elsewhere. `onLog`,
-    // when given, is the caller's job-output channel (see
-    // reload.ts/aggregate.ts) -- console.warn alone only ever reached the
-    // server log, never the job the operator is actually looking at.
-    const message = `[images] could not extract an image from ${url}`;
-    console.warn(message);
-    onLog?.(message);
+    // Two different outcomes, logged at two different levels. A page that
+    // loaded fine and simply carries no image -- no og:image, no usable
+    // <img>, which is ordinary for a text-only blog post -- is an answer, not
+    // a failure: it goes out on stdout (console.info) so the server log
+    // still has it without reporting it as an error. Only when something
+    // actually broke (the page would not load, a strategy threw) is it a
+    // warning on stderr. Logging both as warnings made every image-less page
+    // an ERROR in production monitoring. `onLog`, when given, is the caller's
+    // job-output channel (see reload.ts/aggregate.ts) and gets either one, so
+    // the operator looking at the job still sees why there is no image.
+    if (failure) {
+      const message = `[images] could not extract an image from ${url} (${failure})`;
+      console.warn(message);
+      onLog?.(message);
+    } else {
+      const message = `[images] no image found on ${url}`;
+      console.info(message);
+      onLog?.(message);
+    }
     return null;
   }
 

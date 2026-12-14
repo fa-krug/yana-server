@@ -156,6 +156,78 @@ describe("Image Extraction Strategies", () => {
 });
 
 /**
+ * "Found nothing" and "something broke" are two outcomes and are logged at two
+ * levels. The first was logged as a warning on stderr, which production
+ * monitoring reads as an ERROR -- for a page that loaded fine and simply has
+ * no image (a text-only blog post was the logged case).
+ */
+describe("ImageExtractor logging when no image comes back", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const textOnlyPage = `
+    <html>
+      <head><title>Turn off superpowers</title></head>
+      <body><main><article><p>Only prose, no images at all.</p></article></main></body>
+    </html>
+  `;
+
+  it("reports an image-less page as info, not as a warning", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(textOnlyPage, { status: 200, headers: { "Content-Type": "text/html" } }),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const onLog = vi.fn();
+
+    const result = await extractImages("https://blog.example.com/post", true, onLog);
+
+    expect(result).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith("[images] no image found on https://blog.example.com/post");
+    expect(onLog).toHaveBeenCalledWith("[images] no image found on https://blog.example.com/post");
+  });
+
+  it("treats HTML the caller already has the same way", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+
+    const result = await extractImages(
+      "https://blog.example.com/post",
+      true,
+      undefined,
+      textOnlyPage,
+    );
+
+    expect(result).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("still warns when the page could not be fetched", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response("gone", { status: 404 }),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const onLog = vi.fn();
+
+    const result = await extractImages("https://blog.example.com/missing", true, onLog);
+
+    expect(result).toBeNull();
+    expect(info).not.toHaveBeenCalled();
+    const message =
+      "[images] could not extract an image from https://blog.example.com/missing " +
+      "(the page could not be fetched)";
+    expect(warn).toHaveBeenCalledWith(message);
+    expect(onLog).toHaveBeenCalledWith(message);
+  });
+});
+
+/**
  * `fetchAndParsePage()` is private, so these drive it through
  * `extractImageFromUrl()`. A plain article URL is handled by none of the first
  * three strategies, and the HTML served below carries no `og:image` and no
