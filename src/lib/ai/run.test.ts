@@ -961,6 +961,71 @@ describe("applyAiToBlocks & AIClient processing", () => {
       expect(sentBody(fetchMock, 1)).toMatchObject({ reasoning: { effort: "low" } });
     });
 
+    it("logs a reasoning-only answer it recovers from as info, not as a warning", async () => {
+      // The production report: "AI provider answered with no message content
+      // (finish_reason: stop); the answer carried only a 'reasoning' field"
+      // went out as a warning on every such answer -- including the ones the
+      // capped-reasoning retry then recovered -- and monitoring counted each
+      // as an ERROR. The step is still in the job log, as a note.
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{ finish_reason: "stop", message: { content: "", reasoning: "So..." } }],
+          }),
+        } as unknown as Response)
+        .mockResolvedValueOnce(answer('{"title":"t"}'));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+      const log: string[] = [];
+
+      const result = await new AIClient(openrouter(), (m) => log.push(m)).generateResponse(
+        "p",
+        true,
+      );
+
+      expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
+      expect(warn).not.toHaveBeenCalled();
+      expect(info).toHaveBeenCalledWith(
+        "AI provider answered with no message content (finish_reason: stop); " +
+          "the answer carried only a 'reasoning' field.",
+      );
+      expect(log.join("\n")).toContain("only a 'reasoning' field");
+    });
+
+    it("warns when the capped-reasoning retry comes back empty as well", async () => {
+      globalThis.fetch = vi.fn().mockImplementation(async () => reasoningExhausted());
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: false, reason: "providerError" });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("AI provider answered with no message content"),
+      );
+    });
+
+    it("warns on a reasoning-only answer when the provider has no retry to make", async () => {
+      globalThis.fetch = vi.fn().mockImplementation(async () => reasoningExhausted());
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      const settings = makeSettings({
+        activeAiProvider: "deepseek",
+        deepseekEnabled: true,
+        deepseekApiKey: "sk-test",
+        aiMaxRetries: 0,
+      } as Partial<AiRuntimeSettings>);
+
+      await new AIClient(settings).generateResponse("p", true);
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("AI provider answered with no message content"),
+      );
+    });
+
     it("retries a reasoning-exhausted answer only once", async () => {
       const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());
       globalThis.fetch = fetchMock;

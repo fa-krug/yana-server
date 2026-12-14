@@ -646,7 +646,17 @@ export class AIClient {
       Object.assign(data, jsonModeBody);
     }
 
-    const first = await this.readChatCompletion(url, headers, data, timeout);
+    // A reasoning-only first answer is recoverable exactly when this provider
+    // has a retry body to send, so only then is it logged as a note rather
+    // than a warning: the retry below is the client fixing it on its own, and
+    // if that retry comes back empty too, its own read is what warns.
+    const first = await this.readChatCompletion(
+      url,
+      headers,
+      data,
+      timeout,
+      reasoningExhaustedRetryBody !== undefined,
+    );
     if (first.content !== null) return first.content;
     if (!first.spentOnReasoning || !reasoningExhaustedRetryBody) return null;
 
@@ -659,6 +669,7 @@ export class AIClient {
       headers,
       { ...data, ...reasoningExhaustedRetryBody },
       timeout,
+      false,
     );
     return retry.content;
   }
@@ -671,12 +682,20 @@ export class AIClient {
    * mid-thought) or a populated `reasoning` field (the model finished --
    * `finish_reason: "stop"` -- but everything it produced was classified as
    * reasoning, which production has shown on its own as well).
+   *
+   * `retryFollows` says whether the caller will retry such an answer. When it
+   * will, that empty answer is logged through {@link note} rather than
+   * {@link warn}: it is a step the client recovers from by itself, and
+   * warning on it reported every recovered article as an ERROR in production
+   * monitoring. Every other empty answer -- and a reasoning-only one with no
+   * retry to come -- is a failure and still warns.
    */
   private async readChatCompletion(
     url: string,
     headers: Record<string, string>,
     data: AiRequestBody,
     timeout: number,
+    retryFollows: boolean,
   ): Promise<{ content: string | null; spentOnReasoning: boolean }> {
     const body = await this.requestWithRetry(url, headers, data, timeout);
     if (body === null) return { content: null, spentOnReasoning: false };
@@ -702,13 +721,15 @@ export class AIClient {
       const finishReason = choice?.finish_reason;
       const reasoning =
         typeof choice?.message?.reasoning === "string" && choice.message.reasoning.length > 0;
-      this.warn(
+      const spentOnReasoning = finishReason === "length" || reasoning;
+      const message =
         "AI provider answered with no message content" +
-          (typeof finishReason === "string" ? ` (finish_reason: ${finishReason})` : "") +
-          (reasoning ? "; the answer carried only a 'reasoning' field" : "") +
-          ".",
-      );
-      return { content: null, spentOnReasoning: finishReason === "length" || reasoning };
+        (typeof finishReason === "string" ? ` (finish_reason: ${finishReason})` : "") +
+        (reasoning ? "; the answer carried only a 'reasoning' field" : "") +
+        ".";
+      if (spentOnReasoning && retryFollows) this.note(message);
+      else this.warn(message);
+      return { content: null, spentOnReasoning };
     }
     return { content, spentOnReasoning: false };
   }
