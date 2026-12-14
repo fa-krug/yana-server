@@ -3193,8 +3193,17 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
     `MAX_RETRY_TIME_SECONDS`** (next bullet): that budget bounds back-off
     _sleeps_, and charging `aiRequestTimeout` against it would make a timeout
     unretryable at exactly the values an operator raises it to (120s, twice
-    the budget) to give a slow model room; the bound on that path is
-    `(aiMaxRetries + 1) × aiRequestTimeout`, both operator-set.
+    the budget) to give a slow model room. **Each timeout doubles the next
+    attempt's deadline** (`extendedDeadline()`, capped at the 600s maximum
+    `aiRequestTimeout` may be set to), because a model streaming a whole
+    article back takes as long the second time: retrying under the same
+    deadline timed out at the same point twice in a row in production. A
+    transport failure keeps the deadline as it is, since it says nothing about
+    time. So the bound on that path is the sum of those doubled deadlines over
+    `aiMaxRetries + 1` attempts, each capped at 600s. A retry that is about to
+    be made is logged through `note()` (job log plus `console.info`), not
+    `warn()`: it is the client recovering by itself, and only a failure the
+    retries could not fix is a warning.
   - **A 200 is not an answer until it has a message in it, and every refusal
     logs the provider's own `error.message`.** `callOpenaiCompatible()` used to
     end in `result?.choices?.[0]?.message?.content ?? null`, which collapsed
@@ -3229,6 +3238,20 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
     stage against a different random free model. The reload retry cannot fix
     that; pinning a model can, and these three changes make each draw either
     succeed, retry, or say why it did not.
+  - **A reasoning model that spends its whole answer thinking gets one
+    retry with `reasoning: { effort: "low" }`, on OpenRouter only** — the
+    `reasoningExhaustedRetryBody` field on its `PROVIDER_REQUESTS` entry. Two
+    answer shapes trigger it, both with an empty `content`:
+    `finish_reason: "length"`, and a populated `reasoning` field whatever the
+    finish reason (production has shown `"stop"` with everything classified
+    as thinking). With `openrouter/free` the retry is also a fresh routing
+    draw. Since no output cap is sent, the budget
+    exhausted is the endpoint's own default, which cannot be raised from here,
+    so the retry caps the thinking instead. It is a retry rather than part of
+    every request because with `require_parameters` on a `jsonMode` request a
+    `reasoning` field would narrow routing to reasoning-capable endpoints. Not
+    `effort: "none"`: a model with mandatory reasoning rejects it. Exactly one
+    retry, and an empty answer with neither sign of reasoning is not retried.
   - **`MAX_RETRY_TIME_SECONDS = 60` is a named constant, not a knob.**
     `aiMaxRetryTime` was read from settings in two spellings and had a column
     in neither, so the default was the only value it ever took. It is a fixed
