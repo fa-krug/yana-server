@@ -9,9 +9,14 @@
 #   sh .githooks/pre-commit install      (or: leuchtfeuer hook install)
 # Skip once: git commit --no-verify. Deactivate: leuchtfeuer hook uninstall.
 #
-# The Leuchtfeuer CLI and Gitleaks come from PATH or, when missing, from the Leuchtfeuer server
-# (LEUCHTFEUER_URL overrides the address below). Downloads are cached in
-# <git common dir>/leuchtfeuer/bin and refreshed once a day, so they follow the server's versions.
+# The Leuchtfeuer CLI comes from PATH or, when missing, from the Leuchtfeuer server
+# (LEUCHTFEUER_URL overrides the address below), cached in <git common dir>/leuchtfeuer/bin and
+# refreshed once a day, so it follows the server's version; a download is kept only if it matches
+# the server's SHA256SUMS and runs here (`leuchtfeuer version`).
+# Gitleaks comes from PATH or, when missing, from its official release on GitHub
+# (LEUCHTFEUER_GITLEAKS_URL: a mirror of the release's directory instead), pinned below with a sha256
+# per platform and cached until the pinned version changes. Without it `leuchtfeuer precommit` skips
+# the secrets check with a warning (the pipeline still runs it); the other checks run.
 set -u
 default_server='https://leuchtfeuer.fa-krug.de'
 server=${LEUCHTFEUER_URL:-$default_server}
@@ -53,39 +58,167 @@ fi
 common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
 cache="$common/leuchtfeuer/bin"
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
+exe=
+case $os in
+mingw* | msys* | cygwin*) os=windows exe=.exe ;;
+esac
 case $(uname -m) in
 x86_64 | amd64) arch=amd64 ;;
 arm64 | aarch64) arch=arm64 ;;
 *) arch=unknown ;;
 esac
 
-# fetch <path on the server> <file name>: download into the cache when missing or older than a day.
-# A failed refresh keeps the cached file and waits another day, so offline commits stay fast.
+# The Gitleaks release the hook falls back to: the tool catalog's version and assets (its tests keep
+# them equal), "<file> <sha256>" per platform.
+gitleaks_version=8.30.1
+gitleaks_url=${LEUCHTFEUER_GITLEAKS_URL:-https://github.com/gitleaks/gitleaks/releases/download/v$gitleaks_version}
+gitleaks_url=${gitleaks_url%/}
+gitleaks_asset() {
+	case $1 in
+	linux-amd64) echo gitleaks_8.30.1_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
+	linux-arm64) echo gitleaks_8.30.1_linux_arm64.tar.gz e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080 ;;
+	darwin-amd64) echo gitleaks_8.30.1_darwin_x64.tar.gz dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709 ;;
+	darwin-arm64) echo gitleaks_8.30.1_darwin_arm64.tar.gz b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5 ;;
+	windows-amd64) echo gitleaks_8.30.1_windows_x64.zip d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e ;;
+	windows-arm64) echo gitleaks_8.30.1_windows_arm64.zip b95f5e4f5c425cedca7ee203d9afd29597e692c4924a12ed42f970537c72cc0f ;;
+	esac
+}
+
+# get <url> <file>: https stays https (no redirect to plain http).
+get() {
+	if command -v curl >/dev/null 2>&1; then
+		case $1 in
+		https://*) curl -fsSL --proto =https --proto-redir =https --connect-timeout 5 --max-time 300 -o "$2" "$1" ;;
+		*) curl -fsSL --connect-timeout 5 --max-time 300 -o "$2" "$1" ;;
+		esac
+	else
+		wget -q -T 300 -O "$2" "$1"
+	fi
+}
+
+# download <path on the server> <file>
+download() {
+	get "$server$1" "$2"
+}
+
+sha256() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d' ' -f1
+	elif command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "$1" | cut -d' ' -f1
+	elif command -v openssl >/dev/null 2>&1; then
+		openssl dgst -sha256 -r "$1" | cut -d' ' -f1
+	fi
+}
+
+# verified <file> [<checksums path on the server> <entry>]: the file's sha256 is the server's
+# (without a checksums path: nothing to compare; without a sha256 tool: not checkable here).
+verified() {
+	[ -n "${2:-}" ] || return 0
+	download "$2" "$1.sums" || {
+		rm -f "$1.sums"
+		return 1
+	}
+	want=$(awk -v e="$3" '$2 == e { print $1 }' "$1.sums")
+	rm -f "$1.sums"
+	[ -n "$want" ] || return 1
+	got=$(sha256 "$1")
+	[ -z "$got" ] || [ "$got" = "$want" ]
+}
+
+# fetch <path on the server> <file name> [<checksums path> <entry>]: download into the cache when
+# missing or older than a day. A download is kept only if its checksum matches (when the server
+# lists one) and it runs here (`<binary> version`: not an error page, not another platform's
+# build). A failed refresh keeps the cached file and waits another day, so offline commits stay
+# fast.
 fetch() {
 	dest="$cache/$2"
+	tmp="$cache/.$$-$2"
 	if [ -x "$dest" ] && [ -z "$(find "$dest" -mtime +0 2>/dev/null)" ]; then
 		return 0
 	fi
 	[ -n "$server" ] || return 0
 	mkdir -p "$cache" || return 0
-	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --connect-timeout 5 --max-time 300 -o "$dest.$$" "$server$1"
-	else
-		wget -q -T 300 -O "$dest.$$" "$server$1"
-	fi && chmod 0755 "$dest.$$" && mv "$dest.$$" "$dest" && return 0
-	rm -f "$dest.$$"
+	if download "$1" "$tmp" && verified "$tmp" "${3:-}" "${4:-}" && chmod 0755 "$tmp" &&
+		"$tmp" version >/dev/null 2>&1 && mv "$tmp" "$dest"; then
+		return 0
+	fi
+	rm -f "$tmp"
 	if [ -x "$dest" ]; then touch "$dest"; fi
+}
+
+# unpack <archive> <member> <dir>: one member of a .tar.gz or .zip into <dir>. Without unzip (Git
+# for Windows may lack it) the zip goes to Windows' own tar (bsdtar, Windows 10 and later).
+unpack() {
+	case $1 in
+	*.zip)
+		if command -v unzip >/dev/null 2>&1; then
+			unzip -o -q "$1" "$2" -d "$3"
+		else
+			wtar=tar
+			if [ -n "${SYSTEMROOT:-}" ] && command -v cygpath >/dev/null 2>&1; then
+				wtar="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
+			fi
+			"$wtar" -xf "$1" -C "$3" "$2"
+		fi
+		;;
+	*) tar -xzf "$1" -C "$3" "$2" ;;
+	esac
+}
+
+# fetch_gitleaks: the pinned Gitleaks release into the cache, kept until the pinned version changes,
+# only if its sha256 is the pinned one (no sha256 tool: not kept) and it runs here. After a failed
+# attempt the next one waits a day, so offline commits stay fast.
+fetch_gitleaks() {
+	dest="$cache/gitleaks$exe"
+	stamp="$cache/gitleaks.version"
+	failed="$cache/.gitleaks-failed"
+	if [ -x "$dest" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$gitleaks_version" ]; then
+		return 0
+	fi
+	if [ -f "$failed" ] && [ -z "$(find "$failed" -mtime +0 2>/dev/null)" ]; then
+		return 1
+	fi
+	# shellcheck disable=SC2046 # "<file> <sha256>", no spaces inside
+	set -- $(gitleaks_asset "$os-$arch")
+	[ $# = 2 ] || return 1
+	mkdir -p "$cache" || return 1
+	tmp="$cache/.$$-gitleaks"
+	rm -rf "$tmp"
+	if mkdir "$tmp" && get "$gitleaks_url/$1" "$tmp/$1" && [ "$(sha256 "$tmp/$1")" = "$2" ] &&
+		unpack "$tmp/$1" "gitleaks$exe" "$tmp" && chmod 0755 "$tmp/gitleaks$exe" &&
+		"$tmp/gitleaks$exe" version >/dev/null 2>&1 && mv "$tmp/gitleaks$exe" "$dest"; then
+		printf '%s\n' "$gitleaks_version" >"$stamp"
+		rm -rf "$tmp" "$failed"
+		return 0
+	fi
+	rm -rf "$tmp"
+	: >"$failed"
+	return 1
 }
 
 lf=$(command -v leuchtfeuer || command -v lfr || true)
 if [ -z "$lf" ]; then
-	fetch "/api/v1/downloads/cli/$os/$arch" leuchtfeuer
-	lf="$cache/leuchtfeuer"
+	fetch "/api/v1/downloads/cli/$os/$arch" "leuchtfeuer$exe" \
+		/api/v1/downloads/cli/SHA256SUMS "$os-$arch/leuchtfeuer$exe"
+	lf="$cache/leuchtfeuer$exe"
 fi
 if ! command -v gitleaks >/dev/null 2>&1; then
-	fetch "/api/v1/downloads/tools/gitleaks/$os/$arch" gitleaks
+	fetch_gitleaks || true
 fi
-PATH="$PATH:$cache"
+# PATH takes POSIX paths: Git for Windows reports the cache as C:/…, which the colon would split.
+bin=$cache
+if command -v cygpath >/dev/null 2>&1; then
+	bin=$(cygpath -u "$cache" 2>/dev/null || printf '%s\n' "$cache")
+elif [ -d "$cache" ]; then
+	bin=$(cd "$cache" && pwd)
+fi
+PATH="$PATH:$bin"
 export PATH
+# Still no Gitleaks: the CLI skips only the secrets check, with a warning; a missing tool never blocks
+# the commit (the pipeline's upload job still runs Gitleaks).
+if ! command -v gitleaks >/dev/null 2>&1 && [ ! -x "$cache/gitleaks$exe" ]; then
+	echo "leuchtfeuer: gitleaks $gitleaks_version could not be downloaded from $gitleaks_url; install gitleaks or set LEUCHTFEUER_GITLEAKS_URL to a mirror of its release" >&2
+fi
 [ -x "$lf" ] || die "the Leuchtfeuer CLI is not installed and could not be downloaded${server:+ from $server}; install it, set LEUCHTFEUER_URL, or skip the check once with: git commit --no-verify"
 exec "$lf" precommit
