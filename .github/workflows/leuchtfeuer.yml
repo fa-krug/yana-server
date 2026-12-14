@@ -23,70 +23,70 @@ env:
   LF_REPORTS: .leuchtfeuer/reports
 jobs:
   lf-test-test:
-    name: "Leuchtfeuer tests: Lint & Test"
+    name: 'Leuchtfeuer tests: Lint & Test'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - name: Install dependencies
-        run: npm ci
-      - name: Lint
-        run: npm run lint
-      - name: Format check
-        run: npm run format:check
-      - name: Type check
-        run: npm run typecheck
-      - name: API docs drift check
-        run: npm run docs:api:check
-      - name: Test
-        run: npm install --no-save --no-audit --no-fund @vitest/coverage-v8@4.1.12 && npm test -- --coverage.enabled --coverage.reporter=lcov
-      - name: Dev boot smoke
-        env:
-          BETTER_AUTH_SECRET: ci-smoke-secret-not-used-outside-this-job
-        run: |
-          set -euo pipefail
-          npm run dev > dev.log 2>&1 &
-          dev=$!
-          trap 'kill "$dev" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 60); do
-            if curl -fsS http://localhost:3000/health > /dev/null; then break; fi
-            kill -0 "$dev" 2>/dev/null || { echo "the dev server exited"; cat dev.log; exit 1; }
-            sleep 1
-          done
-          curl -fsS http://localhost:3000/health | tee /dev/stderr | grep -q '"status":"ok"'
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/login)" = 200
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/)" = 307
-          # Three 2xx/3xx answers only prove the *fatal* form of the class above.
-          # A compilation that fails for one layer can leave the server serving
-          # every route while the log carries the error -- which is the shape the
-          # edge-hook regression took the first time. So the log is a check, not
-          # just something to read: none of these strings may appear in it.
-          # Both bundlers' wordings are covered, since the --webpack pin is one
-          # edit away from being dropped.
-          ! grep -qiE 'Ecmascript file had an error|Module not found|Failed to compile|UnhandledSchemeError|Cannot find module' dev.log
-          cat dev.log
-      - name: Collect the test reports for Leuchtfeuer
-        if: always()
-        shell: sh
-        run: n=0; for f in $(find "$GITHUB_WORKSPACE" -name node_modules -prune -o -path "*/coverage/*" -name lcov.info -print 2>/dev/null); do n=$((n+1)); mkdir -p "$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/lcov" && cp "$f" "$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/lcov/js-1-$n.info"; done
-      - name: Record the result for Leuchtfeuer
-        if: always()
-        shell: sh
-        run: mkdir -p "$(dirname "$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/status")" && echo "${{ job.status }}" > "$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/status"
-      - name: Keep the test reports for Leuchtfeuer
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: lf-test-test
-          path: .leuchtfeuer/tests
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
+    - name: Checkout code
+      uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+        cache-dependency-path: package-lock.json
+    - name: Install dependencies
+      run: npm ci
+    - name: Lint
+      run: npm run lint
+    - name: Format check
+      run: npm run format:check
+    - name: Type check
+      run: npm run typecheck
+    - name: API docs drift check
+      run: npm run docs:api:check
+    - name: Test
+      run: npm install --no-save --no-audit --no-fund @vitest/coverage-v8@4.1.12 && mkdir -p "$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/junit" && npm test -- --reporter=default --reporter=junit --outputFile.junit="$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/junit/vitest-1.xml" --coverage.enabled --coverage.reporter=lcov
+    - name: Dev boot smoke
+      env:
+        BETTER_AUTH_SECRET: ci-smoke-secret-not-used-outside-this-job
+      run: |
+        set -euo pipefail
+        npm run dev > dev.log 2>&1 &
+        dev=$!
+        trap 'kill "$dev" 2>/dev/null || true' EXIT
+        for _ in $(seq 1 60); do
+          if curl -fsS http://localhost:3000/health > /dev/null; then break; fi
+          kill -0 "$dev" 2>/dev/null || { echo "the dev server exited"; cat dev.log; exit 1; }
+          sleep 1
+        done
+        curl -fsS http://localhost:3000/health | tee /dev/stderr | grep -q '"status":"ok"'
+        test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/login)" = 200
+        test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/)" = 307
+        # Three 2xx/3xx answers only prove the *fatal* form of the class above.
+        # A compilation that fails for one layer can leave the server serving
+        # every route while the log carries the error -- which is the shape the
+        # edge-hook regression took the first time. So the log is a check, not
+        # just something to read: none of these strings may appear in it.
+        # Both bundlers' wordings are covered, since the --webpack pin is one
+        # edit away from being dropped.
+        ! grep -qiE 'Ecmascript file had an error|Module not found|Failed to compile|UnhandledSchemeError|Cannot find module' dev.log
+        cat dev.log
+    - name: Collect the test reports for Leuchtfeuer
+      if: always()
+      shell: sh
+      run: n=0; for f in $(find "$GITHUB_WORKSPACE" -name node_modules -prune -o -path "*/coverage/*" -name lcov.info -print 2>/dev/null); do n=$((n+1)); mkdir -p "$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/lcov" && cp "$f" "$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/lcov/js-1-$n.info"; done
+    - name: Record the result for Leuchtfeuer
+      if: always()
+      shell: sh
+      run: mkdir -p "$(dirname "$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/status")" && echo "${{ job.status }}" > "$GITHUB_WORKSPACE/.leuchtfeuer/tests/$LF_TEST_ID/status"
+    - name: Keep the test reports for Leuchtfeuer
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: lf-test-test
+        path: .leuchtfeuer/tests
+        include-hidden-files: true
+        if-no-files-found: warn
+        retention-days: 7
     env:
       REGISTRY: docker.io
       IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/yana
