@@ -14,10 +14,16 @@ export class CaschysBlogAggregator extends defineSite(FullWebsiteAggregator, {
   // buttons are script-driven and its bookmark-list link is `display:none`
   // on the site itself, so in a stored article it is just a stray
   // "Lesezeichen" link under the last paragraph.
+  //
+  // `.cb-internal-link-card` is a teaser for another post on the site: one
+  // `<a>` around a title, an excerpt and "Jetzt lesen →". Those are only laid
+  // out as a card by the site's CSS, so stored they run together into a
+  // paragraph-long link, consecutive cards included.
   remove: [
     ".aawp",
     ".aawp-disclaimer",
     ".cb-bookmark-container",
+    ".cb-internal-link-card",
     "script",
     "style",
     "noscript",
