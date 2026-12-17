@@ -641,7 +641,7 @@ export const AGGREGATOR_SPECS: Record<AggregatorKey, AggregatorSpec> = {
         key: "subreddit_sort",
         label: "Sort Order",
         kind: "select",
-        default: "hot",
+        default: "top",
         options: [
           { value: "hot", label: "Hot" },
           { value: "new", label: "New" },
@@ -649,8 +649,8 @@ export const AGGREGATOR_SPECS: Record<AggregatorKey, AggregatorSpec> = {
           { value: "rising", label: "Rising" },
         ],
       },
-      { key: "min_comments", label: "Minimum Comments", kind: "number", default: 5 },
-      { key: "min_age_hours", label: "Minimum Post Age (hours)", kind: "number", default: 48 },
+      { key: "min_comments", label: "Minimum Comments", kind: "number", default: 10 },
+      { key: "min_age_hours", label: "Minimum Post Age (hours)", kind: "number", default: 3 },
       { key: "comment_limit", label: "Comment Limit", kind: "number", default: 10 },
       {
         key: "include_header_image",
