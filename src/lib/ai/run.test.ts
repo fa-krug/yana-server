@@ -909,6 +909,16 @@ describe("applyAiToBlocks & AIClient processing", () => {
         }),
       }) as unknown as Response;
 
+    /** A model that finished, but whose whole output was filed as thinking. */
+    const reasoningOnly = (reasoning: string) =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ finish_reason: "stop", message: { content: "", reasoning } }],
+        }),
+      }) as unknown as Response;
+
     const sentBody = (fetchMock: ReturnType<typeof vi.fn>, call: number) =>
       JSON.parse((fetchMock.mock.calls[call]?.[1] as { body: string }).body) as Record<
         string,
@@ -995,7 +1005,7 @@ describe("applyAiToBlocks & AIClient processing", () => {
       expect(log.join("\n")).toContain("only a 'reasoning' field");
     });
 
-    it("warns when the capped-reasoning retry comes back empty as well", async () => {
+    it("warns when every retry comes back empty as well", async () => {
       globalThis.fetch = vi.fn().mockImplementation(async () => reasoningExhausted());
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       vi.spyOn(console, "info").mockImplementation(() => {});
@@ -1026,14 +1036,73 @@ describe("applyAiToBlocks & AIClient processing", () => {
       );
     });
 
-    it("retries a reasoning-exhausted answer only once", async () => {
+    it.each([
+      ["stop", () => reasoningOnly("So...")],
+      ["length", () => reasoningExhausted()],
+    ])(
+      "drops the reasoning parameter for a last retry when the capped one is empty too (finish_reason: %s)",
+      async (_reason, empty) => {
+        // The production failure that outlived the capped retry: both answers
+        // carried only `reasoning`. With `require_parameters`, sending
+        // `reasoning` restricts routing to reasoning-capable endpoints -- the
+        // very ones that answer this way -- so the last retry must not send it.
+        const fetchMock = vi
+          .fn()
+          .mockResolvedValueOnce(empty())
+          .mockResolvedValueOnce(empty())
+          .mockResolvedValueOnce(answer('{"title":"t"}'));
+        globalThis.fetch = fetchMock;
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        vi.spyOn(console, "info").mockImplementation(() => {});
+
+        const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+        expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(sentBody(fetchMock, 1)).toMatchObject({ reasoning: { effort: "low" } });
+        expect(sentBody(fetchMock, 2)).toEqual(sentBody(fetchMock, 0));
+        expect(warn).not.toHaveBeenCalled();
+      },
+    );
+
+    it("gives up after both retries, warning once", async () => {
       const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());
       globalThis.fetch = fetchMock;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
 
       const result = await new AIClient(openrouter()).generateResponse("p", true);
 
       expect(result).toEqual({ ok: false, reason: "providerError" });
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads a JSON answer the provider filed under reasoning", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(reasoningOnly(' {"title":"t"}\n'));
+      globalThis.fetch = fetchMock;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["prose around a JSON draft", 'Maybe {"title":"draft"}? No, shorter.', true],
+      ["a JSON value that is not an object", '["t"]', true],
+      ["JSON when no JSON was asked for", '{"title":"t"}', false],
+    ])("never takes reasoning for the answer: %s", async (_name, reasoning, jsonMode) => {
+      globalThis.fetch = vi.fn().mockImplementation(async () => reasoningOnly(reasoning));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      const result = await new AIClient(openrouter()).generateResponse("p", jsonMode);
+
+      expect(result).toEqual({ ok: false, reason: "providerError" });
     });
 
     it("does not retry an empty answer that did not stop on length", async () => {

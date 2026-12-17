@@ -185,6 +185,27 @@ type ChatCompletionBody = {
 };
 
 /**
+ * The JSON answer a provider put in `reasoning` instead of `content`, or
+ * `null` when that field holds anything else.
+ *
+ * The **whole** string has to be one JSON object. `parseJsonAnswer()` is
+ * deliberately more tolerant and digs an object out of surrounding prose,
+ * which is wrong here: real thinking quotes drafts, and a draft the model went
+ * on to reject must not be stored as the article.
+ */
+function jsonAnswerInReasoning(reasoning: unknown): string | null {
+  if (typeof reasoning !== "string") return null;
+  const text = reasoning.trim();
+  if (!text.startsWith("{")) return null;
+  try {
+    JSON.parse(text);
+    return text;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Which request/response envelope a provider speaks. `AIClient.callProvider()`
  * switches on this to decide which method actually issues the call; the
  * `openai-compatible` five all end up in the one `callOpenaiCompatible()`
@@ -226,13 +247,14 @@ const PROVIDER_REQUESTS: Record<
      */
     jsonModeBody?: AiRequestBody;
     /**
-     * Extra top-level request fields for **one** retry, sent only after an
-     * answer came back with no content and either `finish_reason: "length"`
-     * or a populated `reasoning` field -- a reasoning model that spent its
-     * answer thinking. See the `openrouter` entry. Absent means such an
-     * answer is a plain failure.
+     * The retries to make, in order, after an answer came back with no
+     * content and either `finish_reason: "length"` or a populated `reasoning`
+     * field -- a reasoning model that spent its answer thinking. Each entry
+     * is the extra top-level request fields for **one** retry, added to the
+     * original request rather than to the previous retry's. See the
+     * `openrouter` entry. Absent means such an answer is a plain failure.
      */
-    reasoningExhaustedRetryBody?: AiRequestBody;
+    reasoningExhaustedRetryBodies?: readonly AiRequestBody[];
   }
 > = {
   openai: {
@@ -289,7 +311,13 @@ const PROVIDER_REQUESTS: Record<
     // to reasoning-capable endpoints, and nothing about the ordinary case
     // needs that. Not `effort: "none"`: a model whose reasoning is mandatory
     // rejects it outright.
-    reasoningExhaustedRetryBody: { reasoning: { effort: "low" } },
+    //
+    // That narrowing is also why there is a second retry, and why it sends
+    // nothing extra: the capped one can only be routed to the
+    // reasoning-capable endpoints that answer this way, and production kept
+    // seeing both come back empty. The original request again, without the
+    // `reasoning` field, puts every model back in the draw.
+    reasoningExhaustedRetryBodies: [{ reasoning: { effort: "low" } }, {}],
   },
 };
 
@@ -599,7 +627,7 @@ export class AIClient {
           jsonMode,
           timeout,
           entry.jsonModeBody,
-          entry.reasoningExhaustedRetryBody,
+          entry.reasoningExhaustedRetryBodies,
         );
     }
   }
@@ -618,7 +646,7 @@ export class AIClient {
     jsonMode: boolean,
     timeout: number,
     jsonModeBody?: AiRequestBody,
-    reasoningExhaustedRetryBody?: AiRequestBody,
+    reasoningExhaustedRetryBodies: readonly AiRequestBody[] = [],
   ): Promise<string | null> {
     const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
     const headers = {
@@ -646,32 +674,32 @@ export class AIClient {
       Object.assign(data, jsonModeBody);
     }
 
-    // A reasoning-only first answer is recoverable exactly when this provider
-    // has a retry body to send, so only then is it logged as a note rather
-    // than a warning: the retry below is the client fixing it on its own, and
-    // if that retry comes back empty too, its own read is what warns.
-    const first = await this.readChatCompletion(
-      url,
-      headers,
-      data,
-      timeout,
-      reasoningExhaustedRetryBody !== undefined,
-    );
-    if (first.content !== null) return first.content;
-    if (!first.spentOnReasoning || !reasoningExhaustedRetryBody) return null;
-
-    // **One** retry, with the thinking capped. A model that spent its answer
-    // reasoning will do so again on an identical request, so asking again
-    // unchanged would only double the bill for the same empty answer.
-    this.note("Retrying once with reasoning effort capped, so the answer has room.");
-    const retry = await this.readChatCompletion(
-      url,
-      headers,
-      { ...data, ...reasoningExhaustedRetryBody },
-      timeout,
-      false,
-    );
-    return retry.content;
+    // A model that spent its answer reasoning tends to do so again, so each
+    // retry changes what the previous request asked for (see the `openrouter`
+    // entry) and the list bounds how many are paid for. A reasoning-only
+    // answer is logged as a note while a retry is still to come -- that is the
+    // client fixing it on its own -- and as a warning once none is.
+    const attempts: readonly AiRequestBody[] = [{}, ...reasoningExhaustedRetryBodies];
+    for (const [index, extra] of attempts.entries()) {
+      if (index > 0) {
+        this.note(
+          "Retrying after a reasoning-only answer " +
+            `(${index} of ${reasoningExhaustedRetryBodies.length}), ` +
+            ("reasoning" in extra ? "with reasoning effort capped." : "with the original request."),
+        );
+      }
+      const answer = await this.readChatCompletion(
+        url,
+        headers,
+        { ...data, ...extra },
+        timeout,
+        jsonMode,
+        index < attempts.length - 1,
+      );
+      if (answer.content !== null) return answer.content;
+      if (!answer.spentOnReasoning) return null;
+    }
+    return null;
   }
 
   /**
@@ -682,6 +710,10 @@ export class AIClient {
    * mid-thought) or a populated `reasoning` field (the model finished --
    * `finish_reason: "stop"` -- but everything it produced was classified as
    * reasoning, which production has shown on its own as well).
+   *
+   * In `jsonMode`, a `reasoning` field that is itself the JSON object asked
+   * for *is* the answer, filed under the wrong field by the provider, and is
+   * returned as the content -- see {@link jsonAnswerInReasoning}.
    *
    * `retryFollows` says whether the caller will retry such an answer. When it
    * will, that empty answer is logged through {@link note} rather than
@@ -695,6 +727,7 @@ export class AIClient {
     headers: Record<string, string>,
     data: AiRequestBody,
     timeout: number,
+    jsonMode: boolean,
     retryFollows: boolean,
   ): Promise<{ content: string | null; spentOnReasoning: boolean }> {
     const body = await this.requestWithRetry(url, headers, data, timeout);
@@ -718,6 +751,11 @@ export class AIClient {
     const choice = (body as ChatCompletionBody).choices?.[0];
     const content = choice?.message?.content;
     if (typeof content !== "string" || content.length === 0) {
+      const misfiled = jsonMode ? jsonAnswerInReasoning(choice?.message?.reasoning) : null;
+      if (misfiled !== null) {
+        this.note("AI provider returned its JSON answer in the 'reasoning' field; using it.");
+        return { content: misfiled, spentOnReasoning: false };
+      }
       const finishReason = choice?.finish_reason;
       const reasoning =
         typeof choice?.message?.reasoning === "string" && choice.message.reasoning.length > 0;

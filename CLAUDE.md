@@ -3243,20 +3243,28 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
     stage against a different random free model. The reload retry cannot fix
     that; pinning a model can, and these three changes make each draw either
     succeed, retry, or say why it did not.
-  - **A reasoning model that spends its whole answer thinking gets one
-    retry with `reasoning: { effort: "low" }`, on OpenRouter only** — the
-    `reasoningExhaustedRetryBody` field on its `PROVIDER_REQUESTS` entry. Two
+  - **A reasoning model that spends its whole answer thinking gets two
+    retries, on OpenRouter only: one with `reasoning: { effort: "low" }`, then
+    the original request again** — the `reasoningExhaustedRetryBodies` field on its `PROVIDER_REQUESTS` entry. Two
     answer shapes trigger it, both with an empty `content`:
     `finish_reason: "length"`, and a populated `reasoning` field whatever the
     finish reason (production has shown `"stop"` with everything classified
-    as thinking). With `openrouter/free` the retry is also a fresh routing
+    as thinking). With `openrouter/free` each retry is also a fresh routing
     draw. Since no output cap is sent, the budget
     exhausted is the endpoint's own default, which cannot be raised from here,
-    so the retry caps the thinking instead. It is a retry rather than part of
+    so the first retry caps the thinking instead. It is a retry rather than part of
     every request because with `require_parameters` on a `jsonMode` request a
     `reasoning` field would narrow routing to reasoning-capable endpoints. Not
-    `effort: "none"`: a model with mandatory reasoning rejects it. Exactly one
-    retry, and an empty answer with neither sign of reasoning is not retried.
+    `effort: "none"`: a model with mandatory reasoning rejects it. That
+    same narrowing is why the second retry drops the field: the capped one can
+    only reach the endpoints that answer this way, and with it alone production
+    kept seeing both answers come back empty. Two retries at most, and an empty
+    answer with neither sign of reasoning is not retried. Before any of that, a
+    `jsonMode` answer whose `reasoning` is **in its entirety** one JSON object
+    is taken as the answer (`jsonAnswerInReasoning()`): the provider filed it
+    under the wrong field. Never loosen that to `parseJsonAnswer()`'s
+    dig-it-out-of-prose read, since real thinking quotes drafts the model went
+    on to reject.
   - **`MAX_RETRY_TIME_SECONDS = 60` is a named constant, not a knob.**
     `aiMaxRetryTime` was read from settings in two spellings and had a column
     in neither, so the default was the only value it ever took. It is a fixed
