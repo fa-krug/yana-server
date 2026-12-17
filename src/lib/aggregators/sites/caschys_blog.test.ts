@@ -40,4 +40,37 @@ describe("CaschysBlogAggregator extraction", () => {
     expect(extracted).not.toContain("Merken");
     expect(extracted).not.toContain("Link kopieren");
   });
+
+  // Markup as served by the live site (2026-12): teaser cards for other posts
+  // sit inside `.entry-inner`, between the last paragraph and the toolbar.
+  it("drops internal teaser cards but keeps ordinary internal links", async () => {
+    const html = `
+      <html><body>
+        <div class="entry-inner">
+          <p>Mehr zu <a href="https://stadt-bremerhaven.de/thaw/">Thaw</a> gibt es hier.</p>
+          <a href="https://stadt-bremerhaven.de/capybar/" class="cb-internal-link-card">
+            <div class="cb-internal-link-img" style="background-image: url('https://stadt-bremerhaven.de/a.webp');"></div>
+            <div class="cb-internal-link-content">
+              <span class="cb-internal-link-title">CapyBar: Kostenloser Menüleisten-Manager</span>
+              <span class="cb-internal-link-excerpt">Mit CapyBar gibt es einen weiteren...</span>
+              <span class="cb-internal-link-meta">Jetzt lesen &rarr;</span>
+            </div>
+          </a>
+          <a href="https://stadt-bremerhaven.de/finder/" class="cb-internal-link-card">
+            <div class="cb-internal-link-content">
+              <span class="cb-internal-link-title">macOS: Zuletzt verwendete Ordner</span>
+              <span class="cb-internal-link-meta">Jetzt lesen &rarr;</span>
+            </div>
+          </a>
+        </div>
+      </body></html>
+    `;
+
+    const extracted = await aggregatorFor().extractContent(html, article());
+
+    expect(extracted).toContain('href="https://stadt-bremerhaven.de/thaw/"');
+    expect(extracted).not.toContain("CapyBar");
+    expect(extracted).not.toContain("Zuletzt verwendete Ordner");
+    expect(extracted).not.toContain("Jetzt lesen");
+  });
 });
