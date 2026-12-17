@@ -857,3 +857,90 @@ describe("RedditAggregator.enrichArticles buildPostContent failure", () => {
     expect(result).toEqual([]);
   });
 });
+
+/**
+ * `min_age_hours`/`min_comments` used to run after `parseToRawArticles()` had
+ * already cut the listing to the run's limit, so a feed whose first few posts
+ * did not qualify stored nothing while qualifying posts sat just below the cut.
+ */
+describe("RedditAggregator picks from the posts that qualify", () => {
+  const NOW = new Date("2026-08-02T12:00:00Z");
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function post(id: string, ageHours: number, overrides: Partial<RedditPostDataDict> = {}) {
+    return {
+      kind: "t3",
+      data: {
+        ...postData(id),
+        created_utc: NOW.getTime() / 1000 - ageHours * 3600,
+        num_comments: 50,
+        ...overrides,
+      },
+    };
+  }
+
+  function stubListing(children: unknown[]) {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL) => {
+        urls.push(String(url));
+        return new Response(JSON.stringify({ data: { children } }));
+      }),
+    );
+    return urls;
+  }
+
+  async function idsFor(options: Record<string, unknown>, limit: number) {
+    const agg = aggregatorFor(options);
+    const log: string[] = [];
+    agg.onLog = (message) => log.push(message);
+    const raw = await agg.parseToRawArticles(await agg.fetchSourceData(limit), limit);
+    return { ids: raw.map((a) => (a._reddit_post_data as RedditPostDataDict).id), log };
+  }
+
+  it("fills the limit from below posts its rules drop, and logs why they went", async () => {
+    stubListing([
+      post("new", 1),
+      post("quiet", 10, { num_comments: 2 }),
+      post("bot", 10, { author: "AutoModerator" }),
+      post("ancient", 24 * 90),
+      post("good1", 10),
+      post("good2", 10),
+      post("good3", 10),
+    ]);
+
+    const { ids, log } = await idsFor({ min_comments: 10, min_age_hours: 3 }, 2);
+
+    expect(ids).toEqual(["good1", "good2"]);
+    expect(log).toEqual([
+      "3 of 7 listed posts qualify (dropped: 1 newer than 3h, " +
+        "1 with fewer than 10 comments, 1 older than 30d, 1 by AutoModerator)",
+    ]);
+  });
+
+  it("treats 0 as switching the age and comment rules off", async () => {
+    stubListing([post("new", 0, { num_comments: 0 })]);
+
+    expect((await idsFor({ min_comments: 0, min_age_hours: 0 }, 5)).ids).toEqual(["new"]);
+  });
+
+  it("ranks top over the last day, and sends no window for the other sorts", async () => {
+    const urls = stubListing([]);
+
+    await idsFor({ subreddit_sort: "top" }, 5);
+    await idsFor({ subreddit_sort: "hot" }, 5);
+
+    expect(urls[0]).toContain("/r/test/top.json?limit=15&t=day");
+    expect(urls[1]).toMatch(/\/r\/test\/hot\.json\?limit=15$/);
+  });
+});

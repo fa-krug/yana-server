@@ -117,14 +117,18 @@ export class RedditAggregator extends BaseAggregator {
       settings.reddit_user_agent,
     );
 
-    const sort = (this.feed.options?.subreddit_sort as string) || "hot";
+    const sort = (this.feed.options?.subreddit_sort as string) || "top";
     // `??`, not `||`: an explicit `limit` of `0` means zero, not "no limit
     // given" -- see the `parseToRawArticles()` contract on `BaseAggregator`.
     const fetchLimit = Math.min((limit ?? 25) * 3, 100);
 
+    // `t` is the window "top" ranks over; the other sorts have none. A day is
+    // what makes it "the best of what is current" rather than of all time.
+    const query = `limit=${fetchLimit}${sort === "top" ? "&t=day" : ""}`;
+
     const url = accessToken
-      ? `https://oauth.reddit.com/r/${subreddit}/${sort}?limit=${fetchLimit}`
-      : `https://www.reddit.com/r/${subreddit}/${sort}.json?limit=${fetchLimit}`;
+      ? `https://oauth.reddit.com/r/${subreddit}/${sort}?${query}`
+      : `https://www.reddit.com/r/${subreddit}/${sort}.json?${query}`;
 
     const headers: Record<string, string> = {
       "User-Agent": settings.reddit_user_agent || "Yana/1.0",
@@ -168,7 +172,57 @@ export class RedditAggregator extends BaseAggregator {
       .filter((child) => child.kind === "t3" && child.data)
       .map((child) => ({ data: new RedditPostData(child.data) }));
 
-    return { posts, subreddit };
+    return { posts: this._qualifyingPosts(posts), subreddit };
+  }
+
+  /**
+   * The posts this feed's own rules let through, in the listing's order.
+   *
+   * **This runs on the listing, before `parseToRawArticles()` slices it to the
+   * run's limit, and that order is the point.** It used to live in
+   * `filterArticles()`, which runs after the slice: the 3x over-fetch above
+   * existed to leave spares for the posts these rules drop, and the slice threw
+   * the spares away first. A feed whose first few posts were too new or too
+   * quiet stored nothing, run after run, on a green job.
+   *
+   * Each rule reads the original post for a crosspost, because that is the one
+   * `parseToRawArticles()` stores. `maxArticleAgeDays` is applied again by
+   * `BaseAggregator.filterArticles()`; it is here as well so that an old pinned
+   * post cannot hold one of the run's places permanently.
+   */
+  private _qualifyingPosts(
+    posts: Array<{ data: RedditPostData }>,
+  ): Array<{ data: RedditPostData }> {
+    const minComments = (this.feed.options?.min_comments as number) ?? 10;
+    const minAgeHours = (this.feed.options?.min_age_hours as number) ?? 3;
+    const dropped = { tooNew: 0, tooOld: 0, tooFewComments: 0, autoModerator: 0 };
+
+    const kept = posts.filter(({ data }) => {
+      const post = this._getOriginalPostData(data);
+      const ageHours = (Date.now() / 1000 - post.created_utc) / 3600;
+
+      if (post.author === "AutoModerator") {
+        dropped.autoModerator++;
+      } else if (minAgeHours > 0 && ageHours < minAgeHours) {
+        dropped.tooNew++;
+      } else if (this.maxArticleAgeDays > 0 && ageHours > this.maxArticleAgeDays * 24) {
+        dropped.tooOld++;
+      } else if (post.num_comments < minComments) {
+        dropped.tooFewComments++;
+      } else {
+        return true;
+      }
+      return false;
+    });
+
+    this.onLog?.(
+      `${kept.length} of ${posts.length} listed posts qualify (dropped: ` +
+        `${dropped.tooNew} newer than ${minAgeHours}h, ` +
+        `${dropped.tooFewComments} with fewer than ${minComments} comments, ` +
+        `${dropped.tooOld} older than ${this.maxArticleAgeDays}d, ` +
+        `${dropped.autoModerator} by AutoModerator)`,
+    );
+    return kept;
   }
 
   async parseToRawArticles(sourceData: unknown, limit: number): Promise<RawArticle[]> {
@@ -254,53 +308,6 @@ export class RedditAggregator extends BaseAggregator {
       return new RedditPostData(postData.crosspost_parent_list[0]);
     }
     return postData;
-  }
-
-  override async filterArticles(
-    articles: RawArticle[],
-    clock: () => Date = () => new Date(),
-  ): Promise<RawArticle[]> {
-    // Apply the base implementation first -- it is what reads the feed's own
-    // `maxArticleAgeDays` column and, when `skip_ads` is on, drops articles
-    // the source labels as advertising via `promotionalLabelOf()`. This
-    // override used to build its filtered list from scratch instead, which
-    // silently replaced `maxArticleAgeDays` with a hard-coded 60-day window
-    // and meant `skip_ads` did nothing at all on Reddit. Only Reddit's own
-    // *additional* rules (`min_comments`, `min_age_hours`, dropping
-    // AutoModerator) run below, on top of what `super` already kept.
-    const baseFiltered = await super.filterArticles(articles, clock);
-
-    const minComments = (this.feed.options?.min_comments as number) ?? 5;
-    const minAgeHours = (this.feed.options?.min_age_hours as number) ?? 48;
-
-    const now = clock();
-    const minAgeCutoff =
-      minAgeHours > 0 ? new Date(now.getTime() - minAgeHours * 60 * 60 * 1000) : null;
-
-    const filtered: RawArticle[] = [];
-
-    for (const article of baseFiltered) {
-      const articleDate = article.date;
-
-      if (minAgeCutoff && articleDate && articleDate > minAgeCutoff) {
-        continue;
-      }
-
-      if (article.author === "AutoModerator") {
-        continue;
-      }
-
-      if (minComments > 0) {
-        const numComments = (article._reddit_num_comments as number) || 0;
-        if (numComments < minComments) {
-          continue;
-        }
-      }
-
-      filtered.push(article);
-    }
-
-    return filtered;
   }
 
   override async enrichArticles(articles: RawArticle[]): Promise<RawArticle[]> {

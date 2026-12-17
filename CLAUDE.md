@@ -1187,6 +1187,16 @@ null`, none was throttled, and none told a 429 from a DNS failure.
   window rolls past them — there is no backfill. `limit === 0` means zero
   articles, never "unbounded"; treat it as `?? `, not `||`, wherever it is read,
   since an explicit `0` is a valid paced value, not "no limit given".
+- **A Reddit feed's own rules run on the listing, before the run's limit is
+  applied** — `_qualifyingPosts()` in `src/lib/aggregators/sites/reddit/aggregator.ts`,
+  called from `fetchSourceData()`. They used to sit in `filterArticles()`, after
+  `parseToRawArticles()` had sliced, so the 3x over-fetch was discarded before it
+  could replace anything: in production one feed fetched 0 articles in 184 of 185
+  runs, every one a green job. The defaults moved with it, to `top` (always sent
+  with `t=day`), 3 hours and 10 comments: `hot` favours recent posts, so `hot`
+  plus a 48-hour minimum age excluded most of what it listed. Posts already
+  stored deliberately **do** keep their place in the limit. Skipping them would
+  walk further down the ranking on every run, trading engagement for volume.
 - **`filterArticles()` has a second half now: an article whose source labels it
   as advertising is dropped, not stored.** The vocabulary and the matching are
   `src/lib/aggregators/promotional.ts`, the drop is
