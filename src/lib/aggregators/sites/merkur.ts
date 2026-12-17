@@ -14,19 +14,20 @@ import { FullWebsiteAggregator, proxyYoutubeEmbeds } from "../website";
 export class MerkurAggregator extends defineSite(FullWebsiteAggregator, {
   key: "merkur",
   siteUrl: "https://www.merkur.de",
-  content: [".idjs-Story"],
+  content: [".idjs-StoryElements"],
   remove: [
-    ".id-DonaldBreadcrumb--default",
-    ".id-StoryElement-headline",
-    ".id-StoryElement-image",
-    ".lp_west_printAction",
-    ".lp_west_webshareAction",
-    ".id-Recommendation",
-    ".enclosure",
-    ".id-Story-timestamp",
-    ".id-Story-authors",
-    ".id-Story-interactionBar",
+    ".id-MainHeadline",
+    ".id-StoryElement-timestamp",
+    ".id-StoryElement-authors",
+    ".id-InteractionBar",
     "[class*='FollowButton']",
+    // Every story picture, not just the lead one: the article's image comes
+    // from `og:image` as the header element instead.
+    ".id-StoryElement-picture",
+    // Ad slots, and the "Fotostrecke ansehen" teaser for another page.
+    ".id-StoryElement-beep",
+    ".id-StoryElement-relatedGallery",
+    ".id-Recommendation",
     ".id-Comments",
     ".id-ClsPrevention",
     "egy-discussion",
@@ -42,13 +43,13 @@ export class MerkurAggregator extends defineSite(FullWebsiteAggregator, {
   firstMatchOnly: true,
 }) {
   /**
-   * The article headline. `.id-StoryElement-headline` is itself in
+   * The article headline. `.id-MainHeadline` is itself in
    * `selectorsToRemove` (stripped from the extracted body so it isn't
    * duplicated inside the content), so it has to come from the *raw* page,
    * before that removal runs -- same reasoning as heise.ts's override.
    */
   protected override sourceTitleFrom($: cheerio.CheerioAPI): string | null {
-    const title = $(".id-StoryElement-headline").first().text().trim();
+    const title = $(".id-MainHeadline").first().text().trim();
     return title || null;
   }
 

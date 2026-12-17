@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { FeedLike, RawArticle } from "../base";
+import { parseBlocks, plainTextOf } from "../blocks/parser";
 import { MerkurAggregator } from "./merkur";
 
 vi.mock("../images/store", () => ({
@@ -48,7 +49,7 @@ describe("MerkurAggregator YouTube iframe survives extraction into a facade", ()
     const agg = aggregatorFor();
     const html = `
       <html><body>
-        <div class="idjs-Story">
+        <div class="idjs-StoryElements">
           <p>Video below.</p>
           <iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"></iframe>
         </div>
@@ -77,7 +78,7 @@ describe("MerkurAggregator YouTube iframe survives extraction into a facade", ()
     const agg = aggregatorFor();
     const html = `
       <html><body>
-        <div class="idjs-Story">
+        <div class="idjs-StoryElements">
           <p>Not a video.</p>
           <iframe src="https://evil.example.com/tracker"></iframe>
         </div>
@@ -91,7 +92,7 @@ describe("MerkurAggregator YouTube iframe survives extraction into a facade", ()
 
 /**
  * Pipeline-review-3, Task 8, Step 5: `extractContent()` used to fall back to
- * `<body>` on a `.idjs-Story` selector miss -- twice over, in fact.
+ * `<body>` on a content selector miss -- twice over, in fact.
  * `extractMainContent()` (not the `...IfPresent()` variant) already falls
  * back to `<body>` internally, so the `!extracted || !extracted.trim()`
  * check almost never actually ran; on the rare page where even `<body>` came
@@ -134,14 +135,14 @@ describe("MerkurAggregator extractContent selector miss", () => {
 /**
  * Pipeline-review-3, Task 8: same structural gap as Heise --
  * `FullWebsiteAggregator.fetchArticleContent()` dropped `noteSourceTitle()`
- * for the whole family. `.id-StoryElement-headline` is itself in
+ * for the whole family. `.id-MainHeadline` is itself in
  * `selectorsToRemove`, so `sourceTitleFrom()` has to read the raw page.
  */
 describe("MerkurAggregator sourceTitle", () => {
   it("reports the headline read off the fetched page", async () => {
     const { fetchHtml } = await import("../http/fetcher");
     vi.mocked(fetchHtml).mockResolvedValue(
-      `<html><body><h1 class="id-StoryElement-headline">A real Merkur headline</h1></body></html>`,
+      `<html><body><h1 class="id-StoryElement id-MainHeadline">A real Merkur headline</h1></body></html>`,
     );
 
     const agg = aggregatorFor();
@@ -149,5 +150,50 @@ describe("MerkurAggregator sourceTitle", () => {
     await agg.fetchArticleContent("https://www.merkur.de/some-article-1234567.html");
 
     expect(agg.sourceTitle).toBe("A real Merkur headline");
+  });
+});
+
+/**
+ * Merkur renamed its article container and most of the chrome inside it. The
+ * old container selector then matched nothing, the generic `<article>` guess
+ * took over, and the outdated remove list let the headline, timestamp, author
+ * line, action bar and lead picture through into the stored article. The markup
+ * below is the shape a live page served on 2026-12-17.
+ */
+describe("MerkurAggregator page chrome", () => {
+  const html = `
+    <html><body>
+      <article class="id-StoryElementGrid idjs-StoryElements">
+        <h1 class="id-StoryElement id-MainHeadline" id="id-Headline">Die Schlagzeile</h1>
+        <span class="id-StoryElement id-StoryElement-timestamp"><span>Erstellt: </span><time>11. Dezember 2026</time></span>
+        <p class="id-StoryAuthors id-StoryElement id-StoryElement-authors"><span>Von: </span><a href="/autor/x.html">Erika Muster</a></p>
+        <ul class="id-InteractionBar">
+          <li><a class="id-InteractionBar-link" href="#id-Comments"><span>Kommentare</span></a></li>
+          <li><button class="id-InteractionBar-link"><span>Drucken</span></button></li>
+        </ul>
+        <a class="id-InteractionBar-googleFollowButton" href="https://google.com"><span>Uns auf Google folgen</span></a>
+        <figure class="id-StoryElement id-StoryElement-picture"><img src="https://www.merkur.de/asset/lead.webp"><figcaption>Bildtext</figcaption></figure>
+        <p class="id-StoryElement id-StoryElement-leadText id-BodyText">Der Vorspann.</p>
+        <div class="id-TBeepSlot--content id-StoryElement-beep"><div>Anzeigenplatz</div></div>
+        <p class="id-StoryElement id-BodyText">Der erste Absatz.</p>
+        <h2 class="id-StoryElement-subHeadline id-SubHeadline">Zwischentitel</h2>
+        <aside class="id-StoryElement id-StoryElement-relatedGallery"><h2>Andere Bilder</h2><a href="/x.html"><span>Fotostrecke ansehen</span></a></aside>
+        <section class="id-StoryElement id-StoryElement-factBox"><h2>Infokasten</h2><p>Der Hintergrund.</p></section>
+      </article>
+    </body></html>
+  `;
+
+  it("keeps the article and drops everything around it", async () => {
+    const agg = aggregatorFor();
+    const extracted = await agg.extractContent(html, videoArticle());
+    const processed = await agg.processContent(extracted, videoArticle());
+
+    expect(parseBlocks(processed, "https://www.merkur.de/").map((b) => plainTextOf([b]))).toEqual([
+      "Der Vorspann.",
+      "Der erste Absatz.",
+      "Zwischentitel",
+      "Infokasten",
+      "Der Hintergrund.",
+    ]);
   });
 });
