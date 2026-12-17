@@ -230,6 +230,7 @@ export class HeiseAggregator extends defineSite(FullWebsiteAggregator, {
       "Mein Scrum ist kaputt",
       "software-architektur.tv",
       "Developer Snapshots",
+      "Developer-Häppchen",
     ];
 
     return baseFiltered.filter((article) => {
