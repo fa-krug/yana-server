@@ -226,6 +226,31 @@ describe("HeiseAggregator.filterArticles clock threading", () => {
   });
 });
 
+describe("HeiseAggregator.filterArticles skipped series", () => {
+  it("drops the Developer-Häppchen news digest and keeps ordinary developer news", async () => {
+    const now = new Date("2026-12-12T12:00:00Z");
+    const article = (name: string): RawArticle => ({
+      name,
+      identifier: `https://www.heise.de/news/${encodeURIComponent(name)}.html`,
+      raw_content: "",
+      content: "",
+      date: now,
+    });
+
+    const filtered = await aggregatorFor().filterArticles(
+      [
+        article("Developer-Häppchen: Android 18 – Observability-KI-Modell für Agenten von Grafana"),
+        article("Android 18 soll kontaktloses Bezahlen sicherer machen"),
+      ],
+      () => now,
+    );
+
+    expect(filtered.map((a) => a.name)).toEqual([
+      "Android 18 soll kontaktloses Bezahlen sicherer machen",
+    ]);
+  });
+});
+
 /**
  * Pipeline-review-3, Task 3, Finding 1: extractContent() -- via
  * extractMainContentIfPresent()/removeSelectors(), fed by
