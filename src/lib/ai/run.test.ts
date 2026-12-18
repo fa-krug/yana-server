@@ -1060,10 +1060,83 @@ describe("applyAiToBlocks & AIClient processing", () => {
         expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
         expect(fetchMock).toHaveBeenCalledTimes(3);
         expect(sentBody(fetchMock, 1)).toMatchObject({ reasoning: { effort: "low" } });
-        expect(sentBody(fetchMock, 2)).toEqual(sentBody(fetchMock, 0));
+        expect(sentBody(fetchMock, 2)).toEqual({ ...sentBody(fetchMock, 0), max_tokens: 16000 });
         expect(warn).not.toHaveBeenCalled();
       },
     );
+
+    it("raises the output budget on every retry, never on the first request", async () => {
+      // The production failure that outlived both retries: all three attempts
+      // ended "finish_reason: length" with only `reasoning`. No `max_tokens`
+      // went out, so the endpoint's own default -- the budget that had just
+      // run out -- applied again each time, and `effort: "low"` was a share
+      // of that same default.
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(reasoningExhausted())
+        .mockResolvedValueOnce(reasoningExhausted())
+        .mockResolvedValueOnce(answer('{"title":"t"}'));
+      globalThis.fetch = fetchMock;
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
+      expect(sentBody(fetchMock, 0)).not.toHaveProperty("max_tokens");
+      expect(sentBody(fetchMock, 1)).toMatchObject({
+        max_tokens: 16000,
+        reasoning: { effort: "low" },
+      });
+      expect(sentBody(fetchMock, 2)).toMatchObject({ max_tokens: 16000 });
+      expect(sentBody(fetchMock, 2)).not.toHaveProperty("reasoning");
+    });
+
+    it("never retries with a smaller budget than the empty answer spent", async () => {
+      const spent = (completionTokens: number) =>
+        ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            model: "some/reasoner:free",
+            usage: { completion_tokens: completionTokens },
+            choices: [{ finish_reason: "length", message: { content: "", reasoning: "Hmm" } }],
+          }),
+        }) as unknown as Response;
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(spent(12000))
+        .mockResolvedValueOnce(spent(30000))
+        .mockResolvedValueOnce(answer('{"title":"t"}'));
+      globalThis.fetch = fetchMock;
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(sentBody(fetchMock, 1)).toMatchObject({ max_tokens: 24000 });
+      expect(sentBody(fetchMock, 2)).toMatchObject({ max_tokens: 60000 });
+    });
+
+    it("names the routed model and what it spent when an answer is empty", async () => {
+      globalThis.fetch = vi.fn().mockImplementation(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model: "some/reasoner:free",
+          usage: { completion_tokens: 4096 },
+          choices: [{ finish_reason: "length", message: { content: "", reasoning: "Hmm" } }],
+        }),
+      }));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(warn).toHaveBeenCalledWith(
+        "AI provider answered with no message content (finish_reason: length, " +
+          "model: some/reasoner:free, 4096 completion tokens); " +
+          "the answer carried only a 'reasoning' field.",
+      );
+    });
 
     it("gives up after both retries, warning once", async () => {
       const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());

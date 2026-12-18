@@ -3108,7 +3108,12 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
   before the API's own timeout), which is a safety limit rather than a
   truncation point. `run.test.ts`'s per-provider sweep asserts the absence on
   every other provider, so a reintroduced cap fails a test rather than only
-  failing on a long article. **The probes are unaffected and must stay that
+  failing on a long article. **One retry path is the deliberate exception, and
+  it raises a budget rather than capping one**: after an OpenRouter answer that
+  was all reasoning, the retries send `max_tokens` (see the reasoning-retry
+  bullet below), never less than `REASONING_RETRY_MIN_OUTPUT_TOKENS` (16000) or
+  twice what the empty answer spent, so a retry can only ever have more room
+  than the request it replaces. **The probes are unaffected and must stay that
   way**: every `max_tokens: 1` in `src/lib/ai/*.ts` and
   `src/lib/integrations/probe.ts` is a deliberate one-token credential check,
   not a user-facing ceiling.
@@ -3250,9 +3255,18 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
     `finish_reason: "length"`, and a populated `reasoning` field whatever the
     finish reason (production has shown `"stop"` with everything classified
     as thinking). With `openrouter/free` each retry is also a fresh routing
-    draw. Since no output cap is sent, the budget
-    exhausted is the endpoint's own default, which cannot be raised from here,
-    so the first retry caps the thinking instead. It is a retry rather than part of
+    draw. The first request sends no output limit, so the budget exhausted is
+    the endpoint's own default — and **every retry therefore raises it**, with
+    `max_tokens` set to `REASONING_RETRY_MIN_OUTPUT_TOKENS` (16000) or twice the
+    `usage.completion_tokens` the empty answer reported, whichever is larger.
+    Without that, the capped retry could not work: OpenRouter sizes
+    `reasoning.effort` as a share of the request's `max_tokens`, so `"low"`
+    with none sent was a fifth of the very default that had just run out, and
+    production saw all three attempts end `finish_reason: "length"`. A request
+    carrying `max_tokens` is also routed only to endpoints that can answer at
+    that length. The empty-answer log line names the routed `model` and the
+    completion tokens it spent, because with `openrouter/free` every attempt is
+    a different model. The capped thinking is a retry rather than part of
     every request because with `require_parameters` on a `jsonMode` request a
     `reasoning` field would narrow routing to reasoning-capable endpoints. Not
     `effort: "none"`: a model with mandatory reasoning rejects it. That

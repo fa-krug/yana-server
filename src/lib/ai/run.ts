@@ -66,6 +66,28 @@ export type AiGenerationResult =
 const ANTHROPIC_MAX_TOKENS = 16000;
 
 /**
+ * The smallest `max_tokens` a retry after a reasoning-only answer sends --
+ * the one place an OpenAI-compatible request carries an output limit, and it
+ * is a floor on the budget rather than a cap on the answer.
+ *
+ * The first request sends none (see `callOpenaiCompatible()`), so the routed-to
+ * endpoint applies its own default -- and a reasoning model that answers with
+ * nothing but `reasoning` and `finish_reason: "length"` has just shown that
+ * default is too small for this prompt. Retrying without a number cannot
+ * change that, and it is also why the capped retry alone did not help:
+ * OpenRouter sizes `reasoning.effort` as a share of the request's `max_tokens`,
+ * so `"low"` with no `max_tokens` is a share of the very budget that ran out.
+ * OpenRouter's own guidance for this shape is to "set max_tokens well above the
+ * expected reasoning length", and a request carrying one is routed only to
+ * endpoints that can answer at that length. 16000 for the reason
+ * {@link ANTHROPIC_MAX_TOKENS} is 16000: far above any article this stage
+ * sends, and small enough for a non-streamed answer. A retry never sends less
+ * than twice what the empty answer reported spending (`usage.completion_tokens`),
+ * so it can only ever raise the budget it replaces, never lower it.
+ */
+const REASONING_RETRY_MIN_OUTPUT_TOKENS = 16000;
+
+/**
  * The fixed ceiling on how long `requestWithRetry()` will keep backing off a
  * 429 before giving up, in seconds.
  *
@@ -178,6 +200,8 @@ function providerErrorIn(body: unknown): string | null {
 
 /** The `/chat/completions` answer envelope, as far as this module reads it. */
 type ChatCompletionBody = {
+  model?: unknown;
+  usage?: { completion_tokens?: unknown };
   choices?: Array<{
     finish_reason?: unknown;
     message?: { content?: unknown; reasoning?: unknown };
@@ -301,11 +325,14 @@ const PROVIDER_REQUESTS: Record<
     // `finish_reason: "stop"` with everything in `reasoning`: the model
     // finished, but its whole output was classified as thinking. A capped
     // retry is the same answer to both, and with `openrouter/free` it is
-    // also a fresh routing draw. No output cap is sent (see
-    // `callOpenaiCompatible()`), so the budget it exhausted is the routed-to
-    // endpoint's own default, which this stage cannot raise. What it can do
-    // is cap the thinking: `effort: "low"` bounds reasoning to roughly a
-    // fifth of that budget, leaving the rest for the answer. Sent only on the
+    // also a fresh routing draw. The first request sends no output limit
+    // (see `callOpenaiCompatible()`), so the budget it exhausted is the
+    // routed-to endpoint's own default; every retry therefore also raises
+    // `max_tokens` (`REASONING_RETRY_MIN_OUTPUT_TOKENS`), and the first one
+    // caps the thinking as well: `effort: "low"` bounds reasoning to roughly
+    // a fifth of that raised budget, leaving the rest for the answer. Without
+    // the raise, "low" was a fifth of the default that had already run out,
+    // and production saw all three attempts come back empty. Sent only on the
     // retry rather than on every request, because with `require_parameters`
     // on a `jsonMode` request a `reasoning` field would also narrow routing
     // to reasoning-capable endpoints, and nothing about the ordinary case
@@ -315,8 +342,9 @@ const PROVIDER_REQUESTS: Record<
     // That narrowing is also why there is a second retry, and why it sends
     // nothing extra: the capped one can only be routed to the
     // reasoning-capable endpoints that answer this way, and production kept
-    // seeing both come back empty. The original request again, without the
-    // `reasoning` field, puts every model back in the draw.
+    // seeing both come back empty. The original request again (with the
+    // raised budget, but without the `reasoning` field) puts every
+    // reasoning-optional model back in the draw.
     reasoningExhaustedRetryBodies: [{ reasoning: { effort: "low" } }, {}],
   },
 };
@@ -679,7 +707,12 @@ export class AIClient {
     // entry) and the list bounds how many are paid for. A reasoning-only
     // answer is logged as a note while a retry is still to come -- that is the
     // client fixing it on its own -- and as a warning once none is.
+    //
+    // Every retry also sends `max_tokens`: see
+    // `REASONING_RETRY_MIN_OUTPUT_TOKENS` for why the endpoint's default
+    // budget is the thing to raise, and why never below what was spent.
     const attempts: readonly AiRequestBody[] = [{}, ...reasoningExhaustedRetryBodies];
+    let spentTokens = 0;
     for (const [index, extra] of attempts.entries()) {
       if (index > 0) {
         this.note(
@@ -688,16 +721,21 @@ export class AIClient {
             ("reasoning" in extra ? "with reasoning effort capped." : "with the original request."),
         );
       }
+      const budget =
+        index > 0
+          ? { max_tokens: Math.max(REASONING_RETRY_MIN_OUTPUT_TOKENS, spentTokens * 2) }
+          : {};
       const answer = await this.readChatCompletion(
         url,
         headers,
-        { ...data, ...extra },
+        { ...data, ...extra, ...budget },
         timeout,
         jsonMode,
         index < attempts.length - 1,
       );
       if (answer.content !== null) return answer.content;
       if (!answer.spentOnReasoning) return null;
+      spentTokens = Math.max(spentTokens, answer.completionTokens ?? 0);
     }
     return null;
   }
@@ -729,7 +767,7 @@ export class AIClient {
     timeout: number,
     jsonMode: boolean,
     retryFollows: boolean,
-  ): Promise<{ content: string | null; spentOnReasoning: boolean }> {
+  ): Promise<{ content: string | null; spentOnReasoning: boolean; completionTokens?: number }> {
     const body = await this.requestWithRetry(url, headers, data, timeout);
     if (body === null) return { content: null, spentOnReasoning: false };
 
@@ -760,14 +798,25 @@ export class AIClient {
       const reasoning =
         typeof choice?.message?.reasoning === "string" && choice.message.reasoning.length > 0;
       const spentOnReasoning = finishReason === "length" || reasoning;
+      // Which model answered, and how much it spent: with `openrouter/free`
+      // every attempt is a different draw, and without these a failure gave
+      // no way to tell one model's habit from a budget that was simply small.
+      const { model, usage } = body as ChatCompletionBody;
+      const completionTokens =
+        typeof usage?.completion_tokens === "number" ? usage.completion_tokens : undefined;
+      const details = [
+        typeof finishReason === "string" ? `finish_reason: ${finishReason}` : null,
+        typeof model === "string" && model ? `model: ${model}` : null,
+        completionTokens !== undefined ? `${completionTokens} completion tokens` : null,
+      ].filter((part) => part !== null);
       const message =
         "AI provider answered with no message content" +
-        (typeof finishReason === "string" ? ` (finish_reason: ${finishReason})` : "") +
+        (details.length > 0 ? ` (${details.join(", ")})` : "") +
         (reasoning ? "; the answer carried only a 'reasoning' field" : "") +
         ".";
       if (spentOnReasoning && retryFollows) this.note(message);
       else this.warn(message);
-      return { content: null, spentOnReasoning };
+      return { content: null, spentOnReasoning, completionTokens };
     }
     return { content, spentOnReasoning: false };
   }
