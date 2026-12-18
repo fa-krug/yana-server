@@ -3276,9 +3276,15 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
     answer with neither sign of reasoning is not retried. Before any of that, a
     `jsonMode` answer whose `reasoning` is **in its entirety** one JSON object
     is taken as the answer (`jsonAnswerInReasoning()`): the provider filed it
-    under the wrong field. Never loosen that to `parseJsonAnswer()`'s
-    dig-it-out-of-prose read, since real thinking quotes drafts the model went
-    on to reject.
+    under the wrong field. So is a JSON object that **ends** the `reasoning` of
+    an answer that stopped on its own (`finish_reason: "stop"`), after thinking
+    or inside a closing ```json fence: some models get their whole output,
+    answer included, filed as thinking (`nvidia/nemotron-3.5-super-vl:free`
+    did it on every retry, so no retry could fix it). Nothing came after that
+    object, so it is the model's last word, not a draft. Never loosen that to
+    `parseJsonAnswer()`'s dig-it-out-of-prose read, and never take a trailing
+    object on `"length"`, since real thinking quotes drafts the model went on
+    to reject, and a cut-off answer may end on one.
   - **`MAX_RETRY_TIME_SECONDS = 60` is a named constant, not a knob.**
     `aiMaxRetryTime` was read from settings in two spellings and had a column
     in neither, so the default was the only value it ever took. It is a fixed

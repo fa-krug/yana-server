@@ -999,7 +999,7 @@ describe("applyAiToBlocks & AIClient processing", () => {
       expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
       expect(warn).not.toHaveBeenCalled();
       expect(info).toHaveBeenCalledWith(
-        "AI provider answered with no message content (finish_reason: stop); " +
+        "AI provider answered with no message content (finish_reason: stop, 5 reasoning chars); " +
           "the answer carried only a 'reasoning' field.",
       );
       expect(log.join("\n")).toContain("only a 'reasoning' field");
@@ -1133,7 +1133,7 @@ describe("applyAiToBlocks & AIClient processing", () => {
 
       expect(warn).toHaveBeenCalledWith(
         "AI provider answered with no message content (finish_reason: length, " +
-          "model: some/reasoner:free, 4096 completion tokens); " +
+          "model: some/reasoner:free, 4096 completion tokens, 3 reasoning chars); " +
           "the answer carried only a 'reasoning' field.",
       );
     });
@@ -1165,7 +1165,51 @@ describe("applyAiToBlocks & AIClient processing", () => {
     });
 
     it.each([
+      ["after its thinking", 'The user wants a title.\n{"title":"t","nested":{"a":1}}'],
+      ["in a closing fence", 'Okay.\n```json\n{"title":"t","nested":{"a":1}}\n```\n'],
+    ])("reads a JSON answer that ends a stopped reasoning field: %s", async (_name, reasoning) => {
+      // The production log: "AI provider answered with no message content
+      // (finish_reason: stop, model: nvidia/nemotron-3.5-super-vl:free, 132
+      // completion tokens); the answer carried only a 'reasoning' field" --
+      // on every retry, because the model's whole output, answer included,
+      // was filed as thinking.
+      const fetchMock = vi.fn().mockResolvedValue(reasoningOnly(reasoning));
+      globalThis.fetch = fetchMock;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: true, text: '{"title":"t","nested":{"a":1}}' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("never takes a trailing JSON draft from an answer that was cut off", async () => {
+      globalThis.fetch = vi.fn().mockImplementation(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [
+            {
+              finish_reason: "length",
+              message: { content: "", reasoning: 'Draft:\n{"title":"draft"}' },
+            },
+          ],
+        }),
+      }));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: false, reason: "providerError" });
+    });
+
+    it.each([
       ["prose around a JSON draft", 'Maybe {"title":"draft"}? No, shorter.', true],
+      ["a trailing JSON value that is not an object", 'So:\n["t"]', true],
+      ["trailing JSON when no JSON was asked for", 'So:\n{"title":"t"}', false],
       ["a JSON value that is not an object", '["t"]', true],
       ["JSON when no JSON was asked for", '{"title":"t"}', false],
     ])("never takes reasoning for the answer: %s", async (_name, reasoning, jsonMode) => {

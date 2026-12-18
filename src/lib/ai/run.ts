@@ -212,20 +212,47 @@ type ChatCompletionBody = {
  * The JSON answer a provider put in `reasoning` instead of `content`, or
  * `null` when that field holds anything else.
  *
- * The **whole** string has to be one JSON object. `parseJsonAnswer()` is
- * deliberately more tolerant and digs an object out of surrounding prose,
- * which is wrong here: real thinking quotes drafts, and a draft the model went
- * on to reject must not be stored as the article.
+ * Two shapes count. **The whole string as one JSON object**, whatever the
+ * finish reason. And, only when the model **finished on its own**
+ * (`finish_reason: "stop"`), **a JSON object that ends the field** -- after
+ * thinking, and optionally inside a closing ```json fence. Some models (an
+ * unclosed think tag is the usual cause) get their entire output filed as
+ * `reasoning`, answer included; production showed
+ * `nvidia/nemotron-3.5-super-vl:free` stopping after 132 tokens with nothing
+ * in `content`, on every retry, so retrying could never recover it.
+ *
+ * `parseJsonAnswer()` is still deliberately not used here: it digs an object
+ * out of the *middle* of surrounding prose, and real thinking quotes drafts --
+ * a draft the model went on to reject must not be stored as the article. A
+ * trailing object on a stopped answer is not that: nothing was written after
+ * it, so it is the last thing the model chose to say. On `"length"` the
+ * answer was cut off, so a trailing object there may be a mid-thought draft
+ * and is never taken.
  */
-function jsonAnswerInReasoning(reasoning: unknown): string | null {
+function jsonAnswerInReasoning(reasoning: unknown, finishReason: unknown): string | null {
   if (typeof reasoning !== "string") return null;
   const text = reasoning.trim();
-  if (!text.startsWith("{")) return null;
+  if (isJsonObject(text)) return text;
+  if (finishReason !== "stop") return null;
+
+  const tail = text.replace(/```\s*$/, "").trimEnd();
+  if (!tail.endsWith("}")) return null;
+  // The earliest `{` whose remainder parses is the outermost trailing object.
+  for (let start = tail.indexOf("{"); start !== -1; start = tail.indexOf("{", start + 1)) {
+    const candidate = tail.slice(start);
+    if (isJsonObject(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Whether `text` is, in its entirety, one JSON object (not an array or scalar). */
+function isJsonObject(text: string): boolean {
+  if (!text.startsWith("{")) return false;
   try {
-    JSON.parse(text);
-    return text;
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value);
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -789,12 +816,14 @@ export class AIClient {
     const choice = (body as ChatCompletionBody).choices?.[0];
     const content = choice?.message?.content;
     if (typeof content !== "string" || content.length === 0) {
-      const misfiled = jsonMode ? jsonAnswerInReasoning(choice?.message?.reasoning) : null;
+      const finishReason = choice?.finish_reason;
+      const misfiled = jsonMode
+        ? jsonAnswerInReasoning(choice?.message?.reasoning, finishReason)
+        : null;
       if (misfiled !== null) {
         this.note("AI provider returned its JSON answer in the 'reasoning' field; using it.");
         return { content: misfiled, spentOnReasoning: false };
       }
-      const finishReason = choice?.finish_reason;
       const reasoning =
         typeof choice?.message?.reasoning === "string" && choice.message.reasoning.length > 0;
       const spentOnReasoning = finishReason === "length" || reasoning;
@@ -808,6 +837,7 @@ export class AIClient {
         typeof finishReason === "string" ? `finish_reason: ${finishReason}` : null,
         typeof model === "string" && model ? `model: ${model}` : null,
         completionTokens !== undefined ? `${completionTokens} completion tokens` : null,
+        reasoning ? `${(choice?.message?.reasoning as string).length} reasoning chars` : null,
       ].filter((part) => part !== null);
       const message =
         "AI provider answered with no message content" +
