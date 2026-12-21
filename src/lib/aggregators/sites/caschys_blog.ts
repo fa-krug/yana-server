@@ -74,6 +74,21 @@ export class CaschysBlogAggregator extends defineSite(FullWebsiteAggregator, {
       }
     });
 
+    // WordPress fills an image's caption from its alt text, so most captions
+    // here only repeat what the picture shows ("OpenAI - Logo des
+    // Unternehmens"). Drop those; a caption that says something else (a
+    // credit, an explanation) stays.
+    $(".wp-caption").each((_, figure) => {
+      const $figure = $(figure);
+      const alt = normalizeCaption($figure.find("img").first().attr("alt") || "");
+      if (!alt) return;
+      $figure.find(".wp-caption-text").each((_, caption) => {
+        if (normalizeCaption($(caption).text()) === alt) {
+          $(caption).remove();
+        }
+      });
+    });
+
     // Resolve relative image and link URLs
     absolutizeUrls($, baseUrl);
 
@@ -179,4 +194,8 @@ export class CaschysBlogAggregator extends defineSite(FullWebsiteAggregator, {
 
     return super.processContent($.html(), article);
   }
+}
+
+function normalizeCaption(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
 }
