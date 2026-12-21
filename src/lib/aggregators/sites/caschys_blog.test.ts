@@ -94,7 +94,7 @@ describe("CaschysBlogAggregator extraction", () => {
     );
 
     expect(extracted).toContain("OpenAI-Logo-720x405.jpg");
-    expect(extracted).not.toContain("caption-attachment-1028227\" class");
+    expect(extracted).not.toContain('caption-attachment-1028227" class');
     expect(extracted).not.toContain(">OpenAI - Logo des Unternehmens</p>");
     expect(extracted).toContain("OpenAI plant eigene Hardware.");
     expect(extracted).toContain("Bild: Jukan auf X");
