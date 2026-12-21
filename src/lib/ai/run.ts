@@ -285,6 +285,22 @@ type ProviderRequestShape = "openai-compatible" | "anthropic" | "gemini";
  * way `apiUrl` is optional there), so there is nothing a wider inferred type
  * would lose.
  */
+/**
+ * A retry body that **removes** the structured-output fields a `jsonMode`
+ * request carries (`response_format`, and the `provider` routing requirement
+ * that goes with it): a key set to `undefined` overrides the original
+ * request's value when the bodies are spread together, and `JSON.stringify()`
+ * then leaves it out of the request entirely. See the `openrouter` entry.
+ */
+const UNSTRUCTURED_RETRY: AiRequestBody = { response_format: undefined, provider: undefined };
+
+/** What a reasoning-only retry changes, for the job log. */
+function describeRetry(extra: AiRequestBody): string {
+  if ("reasoning" in extra) return "with reasoning effort capped";
+  if ("response_format" in extra) return "without the structured-output requirement";
+  return "with the original request";
+}
+
 const PROVIDER_REQUESTS: Record<
   AiProviderKey,
   {
@@ -372,7 +388,21 @@ const PROVIDER_REQUESTS: Record<
     // seeing both come back empty. The original request again (with the
     // raised budget, but without the `reasoning` field) puts every
     // reasoning-optional model back in the draw.
-    reasoningExhaustedRetryBodies: [{ reasoning: { effort: "low" } }, {}],
+    //
+    // The third retry drops the structured-output requirement itself, and only
+    // it does. `response_format` plus `require_parameters` narrows the draw to
+    // the few free endpoints that do structured output, and production saw
+    // `nvidia/nemotron-3.5-super-vl:free` -- one of them -- answer all three
+    // attempts with a short `reasoning` that held no answer at all and an
+    // empty `content`, so neither reading the reasoning nor a retry under the
+    // same constraint could recover it. The prompt still asks for JSON and
+    // `parseJsonAnswer()` digs an object out of prose, so an unconstrained
+    // answer is still read; the risk this constraint exists for -- a model
+    // answering in prose and dying as `invalidJson` -- is no worse than the
+    // certain failure the three empty answers have already produced. On a
+    // request that was not in `jsonMode` there is nothing to drop, and
+    // `callOpenaiCompatible()` skips the identical request.
+    reasoningExhaustedRetryBodies: [{ reasoning: { effort: "low" } }, {}, UNSTRUCTURED_RETRY],
   },
 };
 
@@ -738,14 +768,25 @@ export class AIClient {
     // Every retry also sends `max_tokens`: see
     // `REASONING_RETRY_MIN_OUTPUT_TOKENS` for why the endpoint's default
     // budget is the thing to raise, and why never below what was spent.
-    const attempts: readonly AiRequestBody[] = [{}, ...reasoningExhaustedRetryBodies];
+    //
+    // A retry that would send exactly what an earlier attempt sent is skipped:
+    // `UNSTRUCTURED_RETRY` changes nothing on a request that never carried
+    // `response_format`, and paying twice for the same request buys nothing.
+    const seen = new Set<string>();
+    // (Every retry also gains `max_tokens`, so the key marks which is a retry:
+    // the plain `{}` retry is the original request plus that raised budget.)
+    const attempts = [{}, ...reasoningExhaustedRetryBodies].filter((extra, index) => {
+      const key = JSON.stringify({ ...data, ...extra, retry: index > 0 });
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     let spentTokens = 0;
     for (const [index, extra] of attempts.entries()) {
       if (index > 0) {
         this.note(
           "Retrying after a reasoning-only answer " +
-            `(${index} of ${reasoningExhaustedRetryBodies.length}), ` +
-            ("reasoning" in extra ? "with reasoning effort capped." : "with the original request."),
+            `(${index} of ${attempts.length - 1}), ${describeRetry(extra)}.`,
         );
       }
       const budget =

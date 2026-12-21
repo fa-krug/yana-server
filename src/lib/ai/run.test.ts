@@ -1138,7 +1138,7 @@ describe("applyAiToBlocks & AIClient processing", () => {
       );
     });
 
-    it("gives up after both retries, warning once", async () => {
+    it("gives up after every retry, warning once", async () => {
       const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());
       globalThis.fetch = fetchMock;
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -1147,8 +1147,81 @@ describe("applyAiToBlocks & AIClient processing", () => {
       const result = await new AIClient(openrouter()).generateResponse("p", true);
 
       expect(result).toEqual({ ok: false, reason: "providerError" });
-      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
       expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops the structured-output requirement for a last retry after three empty answers", async () => {
+      // The production log, on every attempt: "AI provider answered with no
+      // message content (finish_reason: stop, model:
+      // nvidia/nemotron-3.5-super-vl:free, 101 completion tokens, 358
+      // reasoning chars); the answer carried only a 'reasoning' field" -- a
+      // short thought holding no answer at all, so there was nothing in the
+      // reasoning to read and every structured retry drew the same shape.
+      const nemotron = () =>
+        ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            model: "nvidia/nemotron-3.5-super-vl:free",
+            usage: { completion_tokens: 101 },
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: "",
+                  reasoning:
+                    "We need to output JSON with the translated title and document. ".repeat(5),
+                },
+              },
+            ],
+          }),
+        }) as unknown as Response;
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(nemotron())
+        .mockResolvedValueOnce(nemotron())
+        .mockResolvedValueOnce(nemotron())
+        .mockResolvedValueOnce(answer('Here it is:\n```json\n{"title":"t"}\n```'));
+      globalThis.fetch = fetchMock;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      const log: string[] = [];
+
+      const result = await new AIClient(openrouter(), (m) => log.push(m)).generateResponse(
+        "p",
+        true,
+      );
+
+      expect(result).toEqual({ ok: true, text: 'Here it is:\n```json\n{"title":"t"}\n```' });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      for (const call of [0, 1, 2]) {
+        expect(sentBody(fetchMock, call)).toMatchObject({
+          response_format: { type: "json_object" },
+          provider: { require_parameters: true },
+        });
+      }
+      const last = sentBody(fetchMock, 3);
+      expect(last).not.toHaveProperty("response_format");
+      expect(last).not.toHaveProperty("provider");
+      expect(last).not.toHaveProperty("reasoning");
+      expect(last).toMatchObject({ max_tokens: 16000 });
+      expect(log.join("\n")).toContain("(3 of 3), without the structured-output requirement.");
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("skips the unstructured retry on a request that asked for no JSON", async () => {
+      // Without `jsonMode` there is no `response_format` to drop, so that
+      // retry would only repeat the plain one.
+      const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());
+      globalThis.fetch = fetchMock;
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      const result = await new AIClient(openrouter()).generateResponse("p");
+
+      expect(result).toEqual({ ok: false, reason: "providerError" });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
     });
 
     it("reads a JSON answer the provider filed under reasoning", async () => {

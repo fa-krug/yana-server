@@ -3248,9 +3248,10 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
     stage against a different random free model. The reload retry cannot fix
     that; pinning a model can, and these three changes make each draw either
     succeed, retry, or say why it did not.
-  - **A reasoning model that spends its whole answer thinking gets two
+  - **A reasoning model that spends its whole answer thinking gets up to three
     retries, on OpenRouter only: one with `reasoning: { effort: "low" }`, then
-    the original request again** — the `reasoningExhaustedRetryBodies` field on its `PROVIDER_REQUESTS` entry. Two
+    the original request again, then one without the structured-output
+    requirement** — the `reasoningExhaustedRetryBodies` field on its `PROVIDER_REQUESTS` entry. Two
     answer shapes trigger it, both with an empty `content`:
     `finish_reason: "length"`, and a populated `reasoning` field whatever the
     finish reason (production has shown `"stop"` with everything classified
@@ -3272,8 +3273,19 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
     `effort: "none"`: a model with mandatory reasoning rejects it. That
     same narrowing is why the second retry drops the field: the capped one can
     only reach the endpoints that answer this way, and with it alone production
-    kept seeing both answers come back empty. Two retries at most, and an empty
-    answer with neither sign of reasoning is not retried. Before any of that, a
+    kept seeing both answers come back empty. **The third retry drops
+    `response_format` and `require_parameters`** (`UNSTRUCTURED_RETRY`, keys set
+    to `undefined` so `JSON.stringify()` leaves them out), because together they
+    narrow the free draw to the few endpoints that do structured output, and
+    production saw `nvidia/nemotron-3.5-super-vl:free` answer all three
+    structured attempts with a short `reasoning` holding no answer at all. The
+    prompt still asks for JSON and `parseJsonAnswer()` reads an object out of
+    prose, so the unconstrained answer is still usable; the `invalidJson` risk
+    `require_parameters` exists for is no worse than the certain failure three
+    empty answers already are. A retry that would repeat an earlier request
+    exactly is skipped, so a request that was never in `jsonMode` gets two.
+    Three retries at most, and an empty answer with neither sign of reasoning is
+    not retried. Before any of that, a
     `jsonMode` answer whose `reasoning` is **in its entirety** one JSON object
     is taken as the answer (`jsonAnswerInReasoning()`): the provider filed it
     under the wrong field. So is a JSON object that **ends** the `reasoning` of
