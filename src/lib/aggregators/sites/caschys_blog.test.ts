@@ -73,4 +73,30 @@ describe("CaschysBlogAggregator extraction", () => {
     expect(extracted).not.toContain("Zuletzt verwendete Ordner");
     expect(extracted).not.toContain("Jetzt lesen");
   });
+
+  // Markup as served by the live site (2026-12): WordPress's caption under the
+  // lead image repeats its alt text word for word.
+  it("drops a caption that only repeats the image's alt text", async () => {
+    const html = `
+      <html><body>
+        <div class="entry-inner">
+          <div id="attachment_1028227" style="width: 730px" class="wp-caption alignnone"><a href="https://stadt-bremerhaven.de/wp-content/uploads/2021/01/OpenAI-Logo.jpg"><img aria-describedby="caption-attachment-1028227" src="https://stadt-bremerhaven.de/wp-content/uploads/2021/01/OpenAI-Logo-720x405.jpg" alt="OpenAI - Logo des Unternehmens" width="720" height="405" /></a><p id="caption-attachment-1028227" class="wp-caption-text">OpenAI - Logo des Unternehmens</p></div>
+          <p>OpenAI plant eigene Hardware.</p>
+          <div class="wp-caption"><img src="https://stadt-bremerhaven.de/b.jpg" alt="Mockup" /><p class="wp-caption-text">Bild: Jukan auf X</p></div>
+        </div>
+      </body></html>
+    `;
+
+    const aggregator = aggregatorFor();
+    const extracted = await aggregator.processContent(
+      await aggregator.extractContent(html, article()),
+      article(),
+    );
+
+    expect(extracted).toContain("OpenAI-Logo-720x405.jpg");
+    expect(extracted).not.toContain("caption-attachment-1028227\" class");
+    expect(extracted).not.toContain(">OpenAI - Logo des Unternehmens</p>");
+    expect(extracted).toContain("OpenAI plant eigene Hardware.");
+    expect(extracted).toContain("Bild: Jukan auf X");
+  });
 });
