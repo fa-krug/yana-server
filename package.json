@@ -50,7 +50,7 @@
     "@scalar/nextjs-api-reference": "0.12.32",
     "better-auth": "1.7.31",
     "better-sqlite3": "13.2.0",
-    "cheerio": "^1.2.0",
+    "cheerio": "1.2.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "drizzle-orm": "0.45.4",
@@ -90,6 +90,9 @@
   "overrides": {
     "@esbuild-kit/core-utils": {
       "esbuild": "0.25.12"
+    },
+    "cheerio": {
+      "parse5": "8.1.1"
     }
   }
 }

@@ -74,9 +74,8 @@ const ANTHROPIC_MAX_TOKENS = 16000;
  * endpoint applies its own default -- and a reasoning model that answers with
  * nothing but `reasoning` and `finish_reason: "length"` has just shown that
  * default is too small for this prompt. Retrying without a number cannot
- * change that, and it is also why the capped retry alone did not help:
- * OpenRouter sizes `reasoning.effort` as a share of the request's `max_tokens`,
- * so `"low"` with no `max_tokens` is a share of the very budget that ran out.
+ * change that, and a capped retry alone cannot either: OpenRouter sizes
+ * `reasoning.effort` as a share of the request's `max_tokens`, so `"low"` with no `max_tokens` is a share of the very budget that ran out.
  * OpenRouter's own guidance for this shape is to "set max_tokens well above the
  * expected reasoning length", and a request carrying one is routed only to
  * endpoints that can answer at that length. 16000 for the reason
@@ -176,6 +175,9 @@ function extendedDeadline(seconds: number): number {
  * document should a provider put one there.
  */
 const MAX_PROVIDER_MESSAGE_CHARS = 200;
+
+/** How much of a final, answerless `reasoning` field reaches the log. */
+const MAX_LOGGED_REASONING_CHARS = 500;
 
 /**
  * The `{ error: { code, message } }` envelope every provider here puts in a
@@ -294,12 +296,29 @@ type ProviderRequestShape = "openai-compatible" | "anthropic" | "gemini";
  */
 const UNSTRUCTURED_RETRY: AiRequestBody = { response_format: undefined, provider: undefined };
 
+/**
+ * Turns a model's thinking off. `enabled: false` rather than `effort: "none"`:
+ * a model whose catalog entry lists no `supported_efforts` exposes no effort
+ * selection at all, only this switch. See the `openrouter` entry.
+ */
+const THINKING_OFF: AiRequestBody = { reasoning: { enabled: false } };
+
 /** What a reasoning-only retry changes, for the job log. */
 function describeRetry(extra: AiRequestBody): string {
-  if ("reasoning" in extra) return "with reasoning effort capped";
-  if ("response_format" in extra) return "without the structured-output requirement";
-  return "with the original request";
+  const changes: string[] = [];
+  if (extra.reasoning === THINKING_OFF.reasoning) changes.push("with thinking turned off");
+  else if ("reasoning" in extra) changes.push("with reasoning effort capped");
+  if ("response_format" in extra) changes.push("without the structured-output requirement");
+  return changes.join(" and ");
 }
+
+/**
+ * A 400 or 404 on a request that has a differently shaped retry behind it: the
+ * endpoint refused a *parameter* (a mandatory reasoner answers 400 to
+ * `THINKING_OFF`; `require_parameters` answers 404 when nothing supports the
+ * set), which says nothing about the next request's shape.
+ */
+class RequestRefusedError extends Error {}
 
 const PROVIDER_REQUESTS: Record<
   AiProviderKey,
@@ -361,48 +380,42 @@ const PROVIDER_REQUESTS: Record<
     // request carries nothing a model could lack, and a pinned model without
     // `temperature` support must keep working on `POST /api/v1/ai/prompt`.
     jsonModeBody: { provider: { require_parameters: true } },
-    // A reasoning model behind OpenRouter can spend its *entire* output
-    // budget on `reasoning` and stop with `finish_reason: "length"` and an
-    // empty `content` -- OpenRouter's own docs name exactly that shape, and
-    // the reasoning tokens are billed regardless. Production has also shown
-    // `finish_reason: "stop"` with everything in `reasoning`: the model
-    // finished, but its whole output was classified as thinking. A capped
-    // retry is the same answer to both, and with `openrouter/free` it is
-    // also a fresh routing draw. The first request sends no output limit
-    // (see `callOpenaiCompatible()`), so the budget it exhausted is the
-    // routed-to endpoint's own default; every retry therefore also raises
-    // `max_tokens` (`REASONING_RETRY_MIN_OUTPUT_TOKENS`), and the first one
-    // caps the thinking as well: `effort: "low"` bounds reasoning to roughly
-    // a fifth of that raised budget, leaving the rest for the answer. Without
-    // the raise, "low" was a fifth of the default that had already run out,
-    // and production saw all three attempts come back empty. Sent only on the
-    // retry rather than on every request, because with `require_parameters`
-    // on a `jsonMode` request a `reasoning` field would also narrow routing
-    // to reasoning-capable endpoints, and nothing about the ordinary case
-    // needs that. Not `effort: "none"`: a model whose reasoning is mandatory
-    // rejects it outright.
+    // A reasoning model behind OpenRouter can answer with nothing but
+    // `reasoning`, in two ways: it runs out of output budget mid-thought
+    // (`finish_reason: "length"`), or it thinks briefly and simply stops
+    // (`"stop"`) without ever writing an answer. Every retry raises
+    // `max_tokens` (`REASONING_RETRY_MIN_OUTPUT_TOKENS`), which helps only the
+    // first. What helps the second is **not letting the model think**, and
+    // that is why `THINKING_OFF` leads: production saw
+    // `nvidia/nemotron-3.5-super-vl:free` stop after ~100 tokens of thinking on
+    // a capped retry, a plain one and an unstructured one alike. `effort:
+    // "low"` still asks for thinking, and leaving the field out gets the
+    // model's default, so none of those three ever changed the thing that was
+    // failing. "A fresh routing draw" does not help either when the operator
+    // pinned the model.
     //
-    // That narrowing is also why there is a second retry, and why it sends
-    // nothing extra: the capped one can only be routed to the
-    // reasoning-capable endpoints that answer this way, and production kept
-    // seeing both come back empty. The original request again (with the
-    // raised budget, but without the `reasoning` field) puts every
-    // reasoning-optional model back in the draw.
+    // In order:
+    // 1. Thinking off, still structured.
+    // 2. Thinking off, unstructured -- `response_format` plus
+    //    `require_parameters` being the only other suspect for such a model.
+    //    The prompt still asks for JSON and `parseJsonAnswer()` reads an
+    //    object out of prose.
+    // 3. Thinking capped, for a model whose reasoning is **mandatory**: it
+    //    refuses 1 and 2 outright (400), which moves on to the next retry
+    //    rather than ending the chain -- see `RequestRefusedError`.
+    //    `effort: "low"` is about a fifth of the raised budget.
+    // 4. Unstructured with no `reasoning` field, which with `openrouter/free`
+    //    is the widest routing draw and no model can refuse.
     //
-    // The third retry drops the structured-output requirement itself, and only
-    // it does. `response_format` plus `require_parameters` narrows the draw to
-    // the few free endpoints that do structured output, and production saw
-    // `nvidia/nemotron-3.5-super-vl:free` -- one of them -- answer all three
-    // attempts with a short `reasoning` that held no answer at all and an
-    // empty `content`, so neither reading the reasoning nor a retry under the
-    // same constraint could recover it. The prompt still asks for JSON and
-    // `parseJsonAnswer()` digs an object out of prose, so an unconstrained
-    // answer is still read; the risk this constraint exists for -- a model
-    // answering in prose and dying as `invalidJson` -- is no worse than the
-    // certain failure the three empty answers have already produced. On a
-    // request that was not in `jsonMode` there is nothing to drop, and
-    // `callOpenaiCompatible()` skips the identical request.
-    reasoningExhaustedRetryBodies: [{ reasoning: { effort: "low" } }, {}, UNSTRUCTURED_RETRY],
+    // Only on a retry, never on the first request: with `require_parameters`
+    // a `reasoning` field narrows routing to reasoning-capable endpoints.
+    // Outside `jsonMode`, 2 repeats 1 and `callOpenaiCompatible()` skips it.
+    reasoningExhaustedRetryBodies: [
+      THINKING_OFF,
+      { ...THINKING_OFF, ...UNSTRUCTURED_RETRY },
+      { reasoning: { effort: "low" } },
+      UNSTRUCTURED_RETRY,
+    ],
   },
 };
 
@@ -483,12 +496,17 @@ export class AIClient {
    * carries one, so OpenRouter's 404 "No endpoints found that support the
    * requested parameters" reaches the job log as that and not as "Not
    * Found"; and a 2xx body that is not JSON.
+   *
+   * `refusalIsRecoverable` says the caller has a differently shaped request to
+   * make next, so a 400/404 is a note and a {@link RequestRefusedError} rather
+   * than a warning and `null`.
    */
   private async requestWithRetry(
     url: string,
     headers: Record<string, string>,
     data: AiRequestBody,
     timeoutSeconds: number,
+    refusalIsRecoverable = false,
   ): Promise<unknown> {
     const maxRetries = this.settings.aiMaxRetries ?? 3;
     const retryDelay = this.settings.aiRetryDelay ?? 2;
@@ -589,9 +607,12 @@ export class AIClient {
       }
 
       const detail = await this.readErrorDetail(response);
-      this.warn(
-        `AI API call failed with status ${response.status}: ${detail ?? response.statusText}`,
-      );
+      const message = `AI API call failed with status ${response.status}: ${detail ?? response.statusText}`;
+      if (refusalIsRecoverable && (response.status === 400 || response.status === 404)) {
+        this.note(message);
+        throw new RequestRefusedError(message);
+      }
+      this.warn(message);
       return null;
     }
 
@@ -774,7 +795,7 @@ export class AIClient {
     // `response_format`, and paying twice for the same request buys nothing.
     const seen = new Set<string>();
     // (Every retry also gains `max_tokens`, so the key marks which is a retry:
-    // the plain `{}` retry is the original request plus that raised budget.)
+    // one that changes nothing else is still the original plus that budget.)
     const attempts = [{}, ...reasoningExhaustedRetryBodies].filter((extra, index) => {
       const key = JSON.stringify({ ...data, ...extra, retry: index > 0 });
       if (seen.has(key)) return false;
@@ -800,9 +821,10 @@ export class AIClient {
         timeout,
         jsonMode,
         index < attempts.length - 1,
+        index > 0,
       );
       if (answer.content !== null) return answer.content;
-      if (!answer.spentOnReasoning) return null;
+      if (!answer.tryNextShape) return null;
       spentTokens = Math.max(spentTokens, answer.completionTokens ?? 0);
     }
     return null;
@@ -811,11 +833,14 @@ export class AIClient {
   /**
    * One `/chat/completions` exchange, through {@link requestWithRetry}, read
    * down to its message `content` -- or `null` with the reason logged.
-   * `spentOnReasoning` marks the empty answers a changed request can fix:
+   * `tryNextShape` marks the empty answers a changed request can fix:
    * no content, and either `finish_reason: "length"` (the budget ran out
    * mid-thought) or a populated `reasoning` field (the model finished --
    * `finish_reason: "stop"` -- but everything it produced was classified as
-   * reasoning, which production has shown on its own as well).
+   * reasoning, which production has shown on its own as well). A **retry**
+   * (`isRetry`) whose changed parameters were refused counts too, as long as
+   * another retry follows; the first request being refused does not, since no
+   * retry shape was made for that.
    *
    * In `jsonMode`, a `reasoning` field that is itself the JSON object asked
    * for *is* the answer, filed under the wrong field by the provider, and is
@@ -835,9 +860,16 @@ export class AIClient {
     timeout: number,
     jsonMode: boolean,
     retryFollows: boolean,
-  ): Promise<{ content: string | null; spentOnReasoning: boolean; completionTokens?: number }> {
-    const body = await this.requestWithRetry(url, headers, data, timeout);
-    if (body === null) return { content: null, spentOnReasoning: false };
+    isRetry: boolean,
+  ): Promise<{ content: string | null; tryNextShape: boolean; completionTokens?: number }> {
+    let body: unknown;
+    try {
+      body = await this.requestWithRetry(url, headers, data, timeout, isRetry && retryFollows);
+    } catch (err: unknown) {
+      if (err instanceof RequestRefusedError) return { content: null, tryNextShape: true };
+      throw err;
+    }
+    if (body === null) return { content: null, tryNextShape: false };
 
     // **A 200 is not an answer until it has a message in it.** Both of these
     // used to collapse into `result?.choices?.[0]?.message?.content ?? null`
@@ -852,7 +884,7 @@ export class AIClient {
     const inBodyError = providerErrorIn(body);
     if (inBodyError !== null) {
       this.warn(`AI provider answered 200 but reported an error: ${inBodyError}`);
-      return { content: null, spentOnReasoning: false };
+      return { content: null, tryNextShape: false };
     }
     const choice = (body as ChatCompletionBody).choices?.[0];
     const content = choice?.message?.content;
@@ -863,7 +895,7 @@ export class AIClient {
         : null;
       if (misfiled !== null) {
         this.note("AI provider returned its JSON answer in the 'reasoning' field; using it.");
-        return { content: misfiled, spentOnReasoning: false };
+        return { content: misfiled, tryNextShape: false };
       }
       const reasoning =
         typeof choice?.message?.reasoning === "string" && choice.message.reasoning.length > 0;
@@ -885,11 +917,21 @@ export class AIClient {
         (details.length > 0 ? ` (${details.join(", ")})` : "") +
         (reasoning ? "; the answer carried only a 'reasoning' field" : "") +
         ".";
-      if (spentOnReasoning && retryFollows) this.note(message);
-      else this.warn(message);
-      return { content: null, spentOnReasoning, completionTokens };
+      if (spentOnReasoning && retryFollows) {
+        this.note(message);
+      } else {
+        // What the model thought instead of answering is the one clue to why,
+        // and a length alone never told anyone. A line of its own, at info:
+        // monitoring groups the warning above by its text.
+        if (reasoning) {
+          const thought = (choice?.message?.reasoning as string).replace(/\s+/g, " ").trim();
+          this.note(`The unanswered reasoning: "${thought.slice(0, MAX_LOGGED_REASONING_CHARS)}"`);
+        }
+        this.warn(message);
+      }
+      return { content: null, tryNextShape: spentOnReasoning, completionTokens };
     }
-    return { content, spentOnReasoning: false };
+    return { content, tryNextShape: false };
   }
 
   /** Anthropic's Messages API envelope -- distinct from every other provider's. */
