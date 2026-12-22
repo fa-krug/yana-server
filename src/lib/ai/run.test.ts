@@ -925,11 +925,10 @@ describe("applyAiToBlocks & AIClient processing", () => {
         unknown
       >;
 
-    it("retries once with reasoning capped when the model spent its budget thinking", async () => {
+    it("retries with thinking turned off when the model spent its budget thinking", async () => {
       // The production log: "AI provider answered with no message content
       // (finish_reason: length); the answer carried only a 'reasoning'
-      // field", and the article kept its original content. The retry caps
-      // the thinking so the answer has room.
+      // field", and the article kept its original content.
       const fetchMock = vi
         .fn()
         .mockResolvedValueOnce(reasoningExhausted())
@@ -942,13 +941,13 @@ describe("applyAiToBlocks & AIClient processing", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(sentBody(fetchMock, 0)).not.toHaveProperty("reasoning");
       expect(sentBody(fetchMock, 1)).toMatchObject({
-        reasoning: { effort: "low" },
+        reasoning: { enabled: false },
         response_format: { type: "json_object" },
         provider: { require_parameters: true },
       });
     });
 
-    it("retries once with reasoning capped when the answer stopped with only reasoning", async () => {
+    it("retries with thinking turned off when the answer stopped with only reasoning", async () => {
       // The second production shape: `finish_reason: "stop"`, empty
       // `content`, a populated `reasoning` -- the model finished, but all it
       // produced was classified as thinking.
@@ -968,14 +967,14 @@ describe("applyAiToBlocks & AIClient processing", () => {
 
       expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(sentBody(fetchMock, 1)).toMatchObject({ reasoning: { effort: "low" } });
+      expect(sentBody(fetchMock, 1)).toMatchObject({ reasoning: { enabled: false } });
     });
 
     it("logs a reasoning-only answer it recovers from as info, not as a warning", async () => {
       // The production report: "AI provider answered with no message content
       // (finish_reason: stop); the answer carried only a 'reasoning' field"
       // went out as a warning on every such answer -- including the ones the
-      // capped-reasoning retry then recovered -- and monitoring counted each
+      // retry then recovered -- and monitoring counted each
       // as an ERROR. The step is still in the job log, as a note.
       globalThis.fetch = vi
         .fn()
@@ -1036,59 +1035,117 @@ describe("applyAiToBlocks & AIClient processing", () => {
       );
     });
 
-    it.each([
-      ["stop", () => reasoningOnly("So...")],
-      ["length", () => reasoningExhausted()],
-    ])(
-      "drops the reasoning parameter for a last retry when the capped one is empty too (finish_reason: %s)",
-      async (_reason, empty) => {
-        // The production failure that outlived the capped retry: both answers
-        // carried only `reasoning`. With `require_parameters`, sending
-        // `reasoning` restricts routing to reasoning-capable endpoints -- the
-        // very ones that answer this way -- so the last retry must not send it.
-        const fetchMock = vi
-          .fn()
-          .mockResolvedValueOnce(empty())
-          .mockResolvedValueOnce(empty())
-          .mockResolvedValueOnce(answer('{"title":"t"}'));
-        globalThis.fetch = fetchMock;
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-        vi.spyOn(console, "info").mockImplementation(() => {});
-
-        const result = await new AIClient(openrouter()).generateResponse("p", true);
-
-        expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
-        expect(fetchMock).toHaveBeenCalledTimes(3);
-        expect(sentBody(fetchMock, 1)).toMatchObject({ reasoning: { effort: "low" } });
-        expect(sentBody(fetchMock, 2)).toEqual({ ...sentBody(fetchMock, 0), max_tokens: 16000 });
-        expect(warn).not.toHaveBeenCalled();
-      },
-    );
-
-    it("raises the output budget on every retry, never on the first request", async () => {
-      // The production failure that outlived both retries: all three attempts
-      // ended "finish_reason: length" with only `reasoning`. No `max_tokens`
-      // went out, so the endpoint's own default -- the budget that had just
-      // run out -- applied again each time, and `effort: "low"` was a share
-      // of that same default.
-      const fetchMock = vi
+    /**
+     * A `fetch` standing in for one pinned model, answering by what it is
+     * asked rather than by call order -- which is what tells a retry that
+     * changes the failing thing from one that merely asks again.
+     */
+    const pinnedModel = (respond: (body: Record<string, unknown>) => unknown) =>
+      vi
         .fn()
-        .mockResolvedValueOnce(reasoningExhausted())
-        .mockResolvedValueOnce(reasoningExhausted())
-        .mockResolvedValueOnce(answer('{"title":"t"}'));
+        .mockImplementation(async (_url: string, init: { body: string }) =>
+          respond(JSON.parse(init.body) as Record<string, unknown>),
+        );
+
+    const thinkingIsOff = (body: Record<string, unknown>) =>
+      (body.reasoning as { enabled?: boolean } | undefined)?.enabled === false;
+
+    it("recovers a pinned model that stops after thinking unless its thinking is off", async () => {
+      // The production failure that outlived four fixes:
+      // nvidia/nemotron-3.5-super-vl:free, "finish_reason: stop, 98 completion
+      // tokens, 361 reasoning chars" -- it thinks, stops, and never answers.
+      // Capping the effort, asking again, raising the budget and dropping
+      // response_format all left it thinking.
+      const fetchMock = pinnedModel((body) =>
+        thinkingIsOff(body)
+          ? answer('{"title":"t"}')
+          : reasoningOnly("We need to translate the title and the document."),
+      );
       globalThis.fetch = fetchMock;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       vi.spyOn(console, "info").mockImplementation(() => {});
 
       const result = await new AIClient(openrouter()).generateResponse("p", true);
 
       expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
-      expect(sentBody(fetchMock, 0)).not.toHaveProperty("max_tokens");
-      expect(sentBody(fetchMock, 1)).toMatchObject({
-        max_tokens: 16000,
-        reasoning: { effort: "low" },
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("moves on to the capped retry when a mandatory reasoner refuses to stop thinking", async () => {
+      const fetchMock = pinnedModel((body) => {
+        if (thinkingIsOff(body)) {
+          return {
+            ok: false,
+            status: 400,
+            statusText: "Bad Request",
+            json: async () => ({
+              error: { code: 400, message: "Reasoning is mandatory for this endpoint" },
+            }),
+          };
+        }
+        return "reasoning" in body ? answer('{"title":"t"}') : reasoningExhausted();
       });
-      expect(sentBody(fetchMock, 2)).toMatchObject({ max_tokens: 16000 });
-      expect(sentBody(fetchMock, 2)).not.toHaveProperty("reasoning");
+      globalThis.fetch = fetchMock;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      const log: string[] = [];
+
+      const result = await new AIClient(openrouter(), (m) => log.push(m)).generateResponse(
+        "p",
+        true,
+      );
+
+      expect(result).toEqual({ ok: true, text: '{"title":"t"}' });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(sentBody(fetchMock, 3)).toMatchObject({ reasoning: { effort: "low" } });
+      expect(warn).not.toHaveBeenCalled();
+      expect(log.join("\n")).toContain("Reasoning is mandatory for this endpoint");
+    });
+
+    it("does not retry when the first request itself is refused", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        statusText: "Bad Request",
+        json: async () => ({ error: { message: "bad model" } }),
+      } as unknown as Response);
+      globalThis.fetch = fetchMock;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const result = await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(result).toEqual({ ok: false, reason: "providerError" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith("AI API call failed with status 400: bad model");
+    });
+
+    it("logs what the model thought once no retry is left, apart from the warning", async () => {
+      globalThis.fetch = vi.fn().mockImplementation(async () => reasoningOnly("So\n  what?"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+
+      await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(info).toHaveBeenCalledWith('The unanswered reasoning: "So what?"');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).not.toContain("So what?");
+    });
+
+    it("raises the output budget on every retry, never on the first request", async () => {
+      // Without `max_tokens`, the endpoint's own default -- the budget that
+      // had just run out -- applied again on each retry.
+      const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());
+      globalThis.fetch = fetchMock;
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+
+      await new AIClient(openrouter()).generateResponse("p", true);
+
+      expect(sentBody(fetchMock, 0)).not.toHaveProperty("max_tokens");
+      for (const call of [1, 2, 3, 4]) {
+        expect(sentBody(fetchMock, call)).toMatchObject({ max_tokens: 16000 });
+      }
     });
 
     it("never retries with a smaller budget than the empty answer spent", async () => {
@@ -1147,72 +1204,40 @@ describe("applyAiToBlocks & AIClient processing", () => {
       const result = await new AIClient(openrouter()).generateResponse("p", true);
 
       expect(result).toEqual({ ok: false, reason: "providerError" });
-      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
       expect(warn).toHaveBeenCalledTimes(1);
     });
 
-    it("drops the structured-output requirement for a last retry after three empty answers", async () => {
-      // The production log, on every attempt: "AI provider answered with no
-      // message content (finish_reason: stop, model:
-      // nvidia/nemotron-3.5-super-vl:free, 101 completion tokens, 358
-      // reasoning chars); the answer carried only a 'reasoning' field" -- a
-      // short thought holding no answer at all, so there was nothing in the
-      // reasoning to read and every structured retry drew the same shape.
-      const nemotron = () =>
-        ({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            model: "nvidia/nemotron-3.5-super-vl:free",
-            usage: { completion_tokens: 101 },
-            choices: [
-              {
-                finish_reason: "stop",
-                message: {
-                  content: "",
-                  reasoning:
-                    "We need to output JSON with the translated title and document. ".repeat(5),
-                },
-              },
-            ],
-          }),
-        }) as unknown as Response;
-      const fetchMock = vi
-        .fn()
-        .mockResolvedValueOnce(nemotron())
-        .mockResolvedValueOnce(nemotron())
-        .mockResolvedValueOnce(nemotron())
-        .mockResolvedValueOnce(answer('Here it is:\n```json\n{"title":"t"}\n```'));
+    it("changes one more thing on each retry, and drops both constraints on the last", async () => {
+      const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());
       globalThis.fetch = fetchMock;
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
       vi.spyOn(console, "info").mockImplementation(() => {});
       const log: string[] = [];
 
-      const result = await new AIClient(openrouter(), (m) => log.push(m)).generateResponse(
-        "p",
-        true,
-      );
+      await new AIClient(openrouter(), (m) => log.push(m)).generateResponse("p", true);
 
-      expect(result).toEqual({ ok: true, text: 'Here it is:\n```json\n{"title":"t"}\n```' });
-      expect(fetchMock).toHaveBeenCalledTimes(4);
-      for (const call of [0, 1, 2]) {
-        expect(sentBody(fetchMock, call)).toMatchObject({
-          response_format: { type: "json_object" },
-          provider: { require_parameters: true },
-        });
-      }
-      const last = sentBody(fetchMock, 3);
-      expect(last).not.toHaveProperty("response_format");
-      expect(last).not.toHaveProperty("provider");
-      expect(last).not.toHaveProperty("reasoning");
-      expect(last).toMatchObject({ max_tokens: 16000 });
-      expect(log.join("\n")).toContain("(3 of 3), without the structured-output requirement.");
-      expect(warn).not.toHaveBeenCalled();
+      const shapes = [0, 1, 2, 3, 4].map((call) => {
+        const body = sentBody(fetchMock, call);
+        // The two travel together: `require_parameters` exists for `response_format`.
+        expect("provider" in body).toBe("response_format" in body);
+        return { structured: "response_format" in body, reasoning: body.reasoning };
+      });
+      expect(shapes).toEqual([
+        { structured: true, reasoning: undefined },
+        { structured: true, reasoning: { enabled: false } },
+        { structured: false, reasoning: { enabled: false } },
+        { structured: true, reasoning: { effort: "low" } },
+        { structured: false, reasoning: undefined },
+      ]);
+      expect(log.join("\n")).toContain(
+        "(2 of 4), with thinking turned off and without the structured-output requirement.",
+      );
     });
 
     it("skips the unstructured retry on a request that asked for no JSON", async () => {
-      // Without `jsonMode` there is no `response_format` to drop, so that
-      // retry would only repeat the plain one.
+      // Without `jsonMode` there is no `response_format` to drop, so the
+      // second thinking-off retry would only repeat the first.
       const fetchMock = vi.fn().mockImplementation(async () => reasoningExhausted());
       globalThis.fetch = fetchMock;
       vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -1221,7 +1246,7 @@ describe("applyAiToBlocks & AIClient processing", () => {
       const result = await new AIClient(openrouter()).generateResponse("p");
 
       expect(result).toEqual({ ok: false, reason: "providerError" });
-      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
     });
 
     it("reads a JSON answer the provider filed under reasoning", async () => {

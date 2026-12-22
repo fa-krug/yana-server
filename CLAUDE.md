@@ -3248,44 +3248,42 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
     stage against a different random free model. The reload retry cannot fix
     that; pinning a model can, and these three changes make each draw either
     succeed, retry, or say why it did not.
-  - **A reasoning model that spends its whole answer thinking gets up to three
-    retries, on OpenRouter only: one with `reasoning: { effort: "low" }`, then
-    the original request again, then one without the structured-output
-    requirement** — the `reasoningExhaustedRetryBodies` field on its `PROVIDER_REQUESTS` entry. Two
-    answer shapes trigger it, both with an empty `content`:
-    `finish_reason: "length"`, and a populated `reasoning` field whatever the
-    finish reason (production has shown `"stop"` with everything classified
-    as thinking). With `openrouter/free` each retry is also a fresh routing
-    draw. The first request sends no output limit, so the budget exhausted is
-    the endpoint's own default — and **every retry therefore raises it**, with
-    `max_tokens` set to `REASONING_RETRY_MIN_OUTPUT_TOKENS` (16000) or twice the
-    `usage.completion_tokens` the empty answer reported, whichever is larger.
-    Without that, the capped retry could not work: OpenRouter sizes
-    `reasoning.effort` as a share of the request's `max_tokens`, so `"low"`
-    with none sent was a fifth of the very default that had just run out, and
-    production saw all three attempts end `finish_reason: "length"`. A request
-    carrying `max_tokens` is also routed only to endpoints that can answer at
-    that length. The empty-answer log line names the routed `model` and the
-    completion tokens it spent, because with `openrouter/free` every attempt is
-    a different model. The capped thinking is a retry rather than part of
-    every request because with `require_parameters` on a `jsonMode` request a
-    `reasoning` field would narrow routing to reasoning-capable endpoints. Not
-    `effort: "none"`: a model with mandatory reasoning rejects it. That
-    same narrowing is why the second retry drops the field: the capped one can
-    only reach the endpoints that answer this way, and with it alone production
-    kept seeing both answers come back empty. **The third retry drops
-    `response_format` and `require_parameters`** (`UNSTRUCTURED_RETRY`, keys set
-    to `undefined` so `JSON.stringify()` leaves them out), because together they
-    narrow the free draw to the few endpoints that do structured output, and
-    production saw `nvidia/nemotron-3.5-super-vl:free` answer all three
-    structured attempts with a short `reasoning` holding no answer at all. The
-    prompt still asks for JSON and `parseJsonAnswer()` reads an object out of
-    prose, so the unconstrained answer is still usable; the `invalidJson` risk
-    `require_parameters` exists for is no worse than the certain failure three
-    empty answers already are. A retry that would repeat an earlier request
-    exactly is skipped, so a request that was never in `jsonMode` gets two.
-    Three retries at most, and an empty answer with neither sign of reasoning is
-    not retried. Before any of that, a
+  - **A reasoning model that answers with nothing but thinking gets up to four
+    retries, on OpenRouter only, and the first ones turn its thinking off** —
+    the `reasoningExhaustedRetryBodies` field on its `PROVIDER_REQUESTS` entry:
+    `reasoning: { enabled: false }`; that plus no structured-output requirement;
+    `reasoning: { effort: "low" }`; and no structured-output requirement with no
+    `reasoning` field at all. Two answer shapes trigger it, both with an empty
+    `content`: `finish_reason: "length"` (out of budget mid-thought), and a
+    populated `reasoning` field whatever the finish reason (the model thought
+    briefly and stopped without answering).
+    **Turning thinking off is the part that matters, and four earlier fixes
+    missed it.** `nvidia/nemotron-3.5-super-vl:free` stopped after ~100 tokens of
+    thinking on a capped retry, a plain one, a raised budget and an unstructured
+    one alike: `effort: "low"` still asks for thinking, and omitting the field
+    gets the model's default. "A fresh routing draw" cannot help either when the
+    model is pinned. It is `enabled: false` rather than `effort: "none"` because
+    a model whose catalog entry has no `supported_efforts` exposes no effort
+    selection. A model whose reasoning is **mandatory** (`reasoning.mandatory`
+    in `GET /api/v1/models`) refuses it with a 400, so **a 400/404 on a retry
+    that has another behind it moves on to the next** (`RequestRefusedError`)
+    instead of ending the chain; a refused _first_ request, and a refused last
+    retry, are still plain failures. The capped retry is there for exactly those
+    models. Every retry also raises the budget, with `max_tokens` set to
+    `REASONING_RETRY_MIN_OUTPUT_TOKENS` (16000) or twice the
+    `usage.completion_tokens` the empty answer reported, whichever is larger,
+    since the first request sends no limit and the endpoint's default is what
+    ran out. None of this is on the first request, because with
+    `require_parameters` a `reasoning` field narrows routing to
+    reasoning-capable endpoints. The unstructured retries drop `response_format`
+    and `require_parameters` (`UNSTRUCTURED_RETRY`, keys set to `undefined` so
+    `JSON.stringify()` leaves them out); the prompt still asks for JSON and
+    `parseJsonAnswer()` reads an object out of prose. A retry that would repeat
+    an earlier request exactly is skipped, so a request that was never in
+    `jsonMode` gets three. When the last one is empty too, the start of the
+    `reasoning` text is logged on an info line of its own, apart from the
+    warning because monitoring groups that by its text. An empty answer with
+    neither sign of reasoning is not retried. Before any of that, a
     `jsonMode` answer whose `reasoning` is **in its entirety** one JSON object
     is taken as the answer (`jsonAnswerInReasoning()`): the provider filed it
     under the wrong field. So is a JSON object that **ends** the `reasoning` of
