@@ -490,4 +490,16 @@ describe("plainTextOf", () => {
       "Heading Title\n\nParagraph text with bold words.\n\nItem one\n\nItem two\n\nconst code = true;\n\nImage caption",
     );
   });
+
+  it("survives consecutive low surrogates in text that came from JSON", () => {
+    // GHSA-wp8c-jm64-5g84: parse5 before 8.1.1 threw a RangeError on these. A
+    // fetched page cannot carry them (decoding replaces them), but a JSON API's
+    // escaped string can. Fails if the `cheerio` override in package.json goes.
+    const html = JSON.parse('"<p>before \\udc00\\udc00 after</p>"') as string;
+
+    const text = plainTextOf(parseBlocks(html));
+
+    expect(text).toContain("before");
+    expect(text).toContain("after");
+  });
 });

@@ -225,7 +225,7 @@ npm run lint && npm run format:check && npm run typecheck && npm test
   stage refuses to build on anything older, because a host holding a stale copy
   of the floating tag builds from it without pulling; `process.versions.brotli`
   cannot stand in for that check, since the fix was backported and still reads
-  1.2.0. The one `overrides` entry
+  1.2.0. The first `overrides` entry
   (`@esbuild-kit/core-utils` → `esbuild`) exists because drizzle-kit still
   depends on the deprecated `@esbuild-kit/esm-loader`, whose `core-utils` pins
   `esbuild@~0.18.20` — a release carrying GHSA-67mh-4wv8-2f99, fixed in 0.25.0 —
@@ -235,6 +235,12 @@ npm run lint && npm run format:check && npm run typecheck && npm test
   changed one silently does nothing to a subtree the lockfile already pins:
   re-resolve it by uninstalling and reinstalling the parent (`drizzle-kit`, at
   its pin), then confirm the nested version is gone from `package-lock.json`.
+  The second one (`cheerio` → `parse5` 8.1.1) closes GHSA-wp8c-jm64-5g84, where
+  two consecutive low surrogates make parse5 7 throw; escaped JSON from an API
+  can carry them into the parser. cheerio 1.2.0 still asks for `^7.3.0`, so drop
+  the override once a cheerio release asks for 8.1.1 or later. Only `parse5` is
+  overridden: moving cheerio's `parse5-htmlparser2-tree-adapter` to 8 as well
+  brings a second major of `domhandler` into the tree beside cheerio's own.
   The `better-auth` → `better-sqlite3` override that used to be here is gone —
   better-auth 1.7 no longer declares the
   `peerOptional better-sqlite3@^12` it was written for, and with it removed the
