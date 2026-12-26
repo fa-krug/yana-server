@@ -165,6 +165,8 @@ behavior ever needs to be reconstructed.
 │       ├── next-headers.ts        # node: nextHeadersStub() — used by four .test.ts files
 │       └── setup.ts               # jsdom: cleanup + matchMedia/localStorage/fetch repair
 ├── messages/                      # en.json, de.json — must define identical keys (enforced)
+├── packages/domutils-compat/      # local shim: patched domutils 4 for cheerio 1.2.0 —
+│                                  #   see the `overrides` notes under Conventions
 ├── drizzle/                       # generated migrations + meta/_journal.json
 ├── drizzle.config.ts              # drizzle-kit config (schema in, drizzle/ out)
 ├── public/                        # static assets served at /
@@ -238,9 +240,23 @@ npm run lint && npm run format:check && npm run typecheck && npm test
   The second one (`cheerio` → `parse5` 8.1.1) closes GHSA-wp8c-jm64-5g84, where
   two consecutive low surrogates make parse5 7 throw; escaped JSON from an API
   can carry them into the parser. cheerio 1.2.0 still asks for `^7.3.0`, so drop
-  the override once a cheerio release asks for 8.1.1 or later. Only `parse5` is
-  overridden: moving cheerio's `parse5-htmlparser2-tree-adapter` to 8 as well
-  brings a second major of `domhandler` into the tree beside cheerio's own.
+  the override once a cheerio release asks for 8.1.1 or later. Its
+  `parse5-htmlparser2-tree-adapter` stays on 7: version 8 builds nodes with
+  `domhandler` 6 while the rest of cheerio is on 5.
+  The third one (`cheerio` → `domutils`, `"$domutils"`) closes
+  GHSA-42h4-gpjh-8xhf and five siblings, fixed only in domutils 4.1.0. They are
+  reachable here: a 44 kB page of 4,000 nested tags blocked the process for 2.5 s
+  in one cheerio call. **It points at `packages/domutils-compat`, a local
+  package, because plain domutils 4 breaks every selector**
+  (`adapter.isTag is not a function`): v4 dropped the `domhandler` re-exports
+  that `cheerio-select` and `css-select` 5 read off it, and `css-select` 7 has no
+  `_compileToken`, which `cheerio-select` needs. The package re-exports domutils 4
+  plus those six names. `domutils` is a **devDependency** only so that
+  `$domutils` can name it, and so a `file:` path never reaches an installer of the
+  published package. The Dockerfile's `deps` stage copies `packages/` before
+  `npm ci` for the same link. Drop all of it once a cheerio release asks for
+  domutils 4.1.0 or later; `src/lib/aggregators/domutils-override.test.ts` pins
+  the override until then.
   The `better-auth` → `better-sqlite3` override that used to be here is gone —
   better-auth 1.7 no longer declares the
   `peerOptional better-sqlite3@^12` it was written for, and with it removed the

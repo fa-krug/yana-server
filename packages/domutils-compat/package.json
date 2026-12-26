@@ -1,0 +1,18 @@
+{
+  "name": "@fa-krug/domutils-compat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "domutils 4 with the domhandler re-exports cheerio's selector engine still expects",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "dependencies": {
+    "domhandler": "5.0.3",
+    "domutils-v4": "npm:domutils@4.1.2"
+  }
+}
