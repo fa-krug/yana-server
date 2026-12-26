@@ -46,19 +46,19 @@
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",
-    "@better-auth/passkey": "1.7.31",
+    "@better-auth/passkey": "1.7.32",
     "@scalar/nextjs-api-reference": "0.12.32",
-    "better-auth": "1.7.31",
+    "better-auth": "1.7.32",
     "better-sqlite3": "13.2.0",
     "cheerio": "1.2.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "drizzle-orm": "0.45.4",
-    "lucide-react": "1.94.0",
+    "lucide-react": "1.96.0",
     "next": "16.5.3",
-    "next-intl": "4.17.4",
+    "next-intl": "4.17.5",
     "next-themes": "0.4.6",
-    "nodemailer": "10.6.10",
+    "nodemailer": "11.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sharp": "0.35.6",
@@ -75,6 +75,7 @@
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "domutils": "file:./packages/domutils-compat",
     "drizzle-kit": "0.31.11",
     "eslint": "10.17.0",
     "eslint-config-next": "16.5.3",
@@ -92,7 +93,8 @@
       "esbuild": "0.25.12"
     },
     "cheerio": {
-      "parse5": "8.1.1"
+      "parse5": "8.1.1",
+      "domutils": "$domutils"
     }
   }
 }

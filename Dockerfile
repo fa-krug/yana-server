@@ -18,6 +18,9 @@ WORKDIR /build
 RUN apk add --no-cache python3 make g++
 
 COPY package.json package-lock.json ./
+# The lockfile links `domutils` to packages/domutils-compat (see "Dependency
+# versions" in CLAUDE.md), so npm needs the directory before it installs.
+COPY packages ./packages
 # `npm ci` fails if the lockfile is stale rather than silently resolving
 # something else -- the equivalent of `uv sync --frozen`.
 RUN npm ci
