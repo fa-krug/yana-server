@@ -17,6 +17,10 @@ env:
   REGISTRY: docker.io
   IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/yana
 
+# Every job that needs more says so itself.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Lint & Test

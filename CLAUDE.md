@@ -257,6 +257,9 @@ npm run lint && npm run format:check && npm run typecheck && npm test
   `npm ci` for the same link. Drop all of it once a cheerio release asks for
   domutils 4.1.0 or later; `src/lib/aggregators/domutils-override.test.ts` pins
   the override until then.
+  The fourth (`cheerio` → `css-what` 8.1.0) closes GHSA-2xp8-p559-r942 and two
+  siblings and needs no shim: 8.1.0 exports the same names as 6.2.2 and parses to
+  the same tree. Drop it with the others.
   The `better-auth` → `better-sqlite3` override that used to be here is gone —
   better-auth 1.7 no longer declares the
   `peerOptional better-sqlite3@^12` it was written for, and with it removed the

@@ -162,9 +162,9 @@ describe("testGeminiKey", () => {
 
   it("never echoes the submitted key back in a failure result", async () => {
     stubFetch(new Response(invalidKeyBody(), { status: 400 }));
-    const result = await testGeminiKey({ ...credentials, apiKey: "AIzaSECRET123" });
+    const result = await testGeminiKey(credentials);
     const serialized = JSON.stringify(result);
-    expect(serialized).not.toContain("AIzaSECRET123");
+    expect(serialized).not.toContain(credentials.apiKey);
     // Nor the provider's own prose, which is where an echoed key would ride.
     expect(serialized).not.toContain("Please pass a valid API key");
   });

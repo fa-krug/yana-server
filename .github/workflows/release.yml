@@ -5,6 +5,10 @@ on:
     tags:
       - "v*"
 
+# Every job that needs more says so itself.
+permissions:
+  contents: read
+
 jobs:
   publish:
     name: Publish npm Package

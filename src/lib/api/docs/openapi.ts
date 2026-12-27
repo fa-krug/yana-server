@@ -18,12 +18,14 @@ interface OpenApiOperation {
   parameters?: Array<{ name: string; in: string; required: boolean; schema: unknown }>;
   requestBody?: { required: boolean; content: Record<string, ContentEntry> };
   responses: Record<string, { description: string; content?: Record<string, ContentEntry> }>;
-  security?: Array<Record<string, never[]>>;
+  security: Array<Record<string, never[]>>;
 }
 
 export interface OpenApiDocument {
   openapi: "3.1.0";
   info: { title: string; version: string; description: string };
+  servers: Array<{ url: string; description: string }>;
+  security: OpenApiOperation["security"];
   tags: Array<{ name: string; description: string }>;
   paths: Record<string, Record<string, OpenApiOperation>>;
   components: {
@@ -39,13 +41,11 @@ export interface OpenApiDocument {
  * client generator or Scalar's UI is concerned):
  * - "bearer-or-cookie" / "bearer-only" -> `bearerAuth`.
  * - "session-cookie" -> `cookieAuth`.
- * - "one-time-token" -> no standard scheme (it's a query-string token, not a
- *   header or cookie) -- callers instead get a sentence in the operation's own
- *   description; see `oneTimeTokenNote` below.
- * - "none" -> an explicit empty `security: []`, distinguishing "no auth" from
- *   "not yet documented."
+ * - "one-time-token" -> `oneTimeToken`, an `apiKey` carried in the query string.
+ * - "none" -> an explicit empty `security: []`, which overrides the document's
+ *   global default.
  */
-function securityFor(auth: EndpointDoc["auth"]): OpenApiOperation["security"] | undefined {
+function securityFor(auth: EndpointDoc["auth"]): OpenApiOperation["security"] {
   switch (auth) {
     case "bearer-or-cookie":
     case "bearer-only":
@@ -53,16 +53,11 @@ function securityFor(auth: EndpointDoc["auth"]): OpenApiOperation["security"] | 
     case "session-cookie":
       return [{ cookieAuth: [] }];
     case "one-time-token":
-      return undefined;
+      return [{ oneTimeToken: [] }];
     case "none":
       return [];
   }
 }
-
-const ONE_TIME_TOKEN_NOTE =
-  "\n\n**Auth note:** the one-time token is passed as a `token` query parameter, not a " +
-  "header or cookie -- there is no standard OpenAPI security scheme for that, so it isn't " +
-  "reflected in this operation's `security`.";
 
 /** Turns an `endpoint.example` entry into the `examples` map a `ContentEntry` takes. */
 function exampleEntry(value: unknown): Record<string, { value: unknown }> | undefined {
@@ -154,16 +149,14 @@ export function buildOpenApiDocument(): OpenApiDocument {
       };
     }
 
-    const security = securityFor(endpoint.auth);
     const requestExamples = exampleEntry(endpoint.example?.request);
 
     const operation: OpenApiOperation = {
       summary: endpoint.summary,
-      description:
-        endpoint.description + (endpoint.auth === "one-time-token" ? ONE_TIME_TOKEN_NOTE : ""),
+      description: endpoint.description,
       tags: [endpoint.tag],
       responses,
-      ...(security !== undefined ? { security } : {}),
+      security: securityFor(endpoint.auth),
       ...(parameters.length > 0 ? { parameters } : {}),
       ...(endpoint.request?.body
         ? {
@@ -191,12 +184,19 @@ export function buildOpenApiDocument(): OpenApiDocument {
       version: "1",
       description: [OVERVIEW_MARKDOWN, buildErrorsMarkdown(), CONVENTIONS_MARKDOWN].join("\n\n"),
     },
+    // Relative, so it resolves to whichever origin served the document -- the
+    // only correct answer for a self-hosted server.
+    servers: [{ url: "/", description: "This server's own origin. Serve it over HTTPS." }],
+    // The default for an operation that declares nothing, so an endpoint can
+    // never be documented as open by omission.
+    security: [{ bearerAuth: [] }],
     tags: tagNames.map((name) => ({ name, description: TAG_DESCRIPTIONS[name] ?? "" })),
     paths,
     components: {
       securitySchemes: {
         bearerAuth: { type: "http", scheme: "bearer" },
         cookieAuth: { type: "apiKey", in: "cookie", name: "better-auth.session_token" },
+        oneTimeToken: { type: "apiKey", in: "query", name: "token" },
       },
     },
   };

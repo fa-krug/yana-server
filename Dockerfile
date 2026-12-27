@@ -142,6 +142,12 @@ EXPOSE 3000
 # image, which ran as root with no USER directive.
 VOLUME ["/app/data", "/app/media"]
 
+# For a plain `docker run`; the compose files declare the same check. /health
+# runs a real SELECT, so unhealthy means the database is unreachable. wget comes
+# with alpine's busybox.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD wget -qO- "http://127.0.0.1:${PORT}/health" || exit 1
+
 # tini only, no wrapper script: docker-entrypoint.sh existed solely to apply
 # migrations before `node server.js`, and the app now does that itself at
 # startup for every way it runs (dev, npm start, this image) rather than in a
