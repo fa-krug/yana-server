@@ -48,7 +48,7 @@ describe("buildOpenApiDocument", () => {
     }
   });
 
-  it("declares bearerAuth and cookieAuth security schemes", () => {
+  it("declares a security scheme for every way in", () => {
     const doc = buildOpenApiDocument();
     expect(doc.components.securitySchemes.bearerAuth).toEqual({ type: "http", scheme: "bearer" });
     expect(doc.components.securitySchemes.cookieAuth).toEqual({
@@ -56,9 +56,20 @@ describe("buildOpenApiDocument", () => {
       in: "cookie",
       name: "better-auth.session_token",
     });
+    expect(doc.components.securitySchemes.oneTimeToken).toEqual({
+      type: "apiKey",
+      in: "query",
+      name: "token",
+    });
   });
 
-  it("gives every operation a security field consistent with its registry auth value, or a one-time-token note", () => {
+  it("requires a Bearer token by default and names no fixed origin", () => {
+    const doc = buildOpenApiDocument();
+    expect(doc.security).toEqual([{ bearerAuth: [] }]);
+    expect(doc.servers.map((server) => server.url)).toEqual(["/"]);
+  });
+
+  it("gives every operation a security field consistent with its registry auth value", () => {
     const doc = buildOpenApiDocument();
     for (const endpoint of ENDPOINT_REGISTRY) {
       const operation = doc.paths[endpoint.path][endpoint.method.toLowerCase()];
@@ -74,8 +85,7 @@ describe("buildOpenApiDocument", () => {
           expect(operation.security).toEqual([]);
           break;
         case "one-time-token":
-          expect(operation.security).toBeUndefined();
-          expect(operation.description).toMatch(/query parameter/);
+          expect(operation.security).toEqual([{ oneTimeToken: [] }]);
           break;
       }
     }
