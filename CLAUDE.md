@@ -9,8 +9,10 @@ differ from your training data. Read the relevant guide in
 Self-hosted RSS aggregator. **Next.js 16 / React 19 / TypeScript, SQLite via
 Drizzle + better-sqlite3.** One language, one toolchain, one process.
 
-This file is the only agent-instruction file in the repository. There is no
-`AGENTS.md` and no per-directory `CLAUDE.md` — everything goes here.
+This file is the only hand-written agent-instruction file in the repository.
+There is no `AGENTS.md` and no per-directory `CLAUDE.md` — everything goes here.
+The one generated exception is the Leuchtfeuer skill (`.claude/skills/leuchtfeuer/`
+and its copy in `.agents/`), which `leuchtfeuer init` rewrites; don't edit it.
 
 The retired Django implementation that used to live at `old/` has been removed
 from the tree entirely — the migration to Next.js is complete (all fifteen
@@ -4241,5 +4243,8 @@ block a commit; the pipeline still judges the merge request.
 - Fix a finding, or suppress it on (or above) the line with a reason:
   `leuchtfeuer:ignore <tool>:<rule> <reason>`.
 - `leuchtfeuer precommit -v` reruns the check with details.
+- The pipeline is generated for the languages the repository contains. When one appears or disappears
+  (a first shell script, say), regenerate it with `leuchtfeuer init --no-token`; without that flag it
+  also replaces the CI token.
 
 <!-- leuchtfeuer:end -->

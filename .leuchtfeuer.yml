@@ -19,8 +19,6 @@ tools:
     enabled: true
   opengrep:  # Every repository · SAST (code security)
     enabled: true
-  shellcheck:  # Containers & infrastructure · Infrastructure as code
-    enabled: true
   syft:  # Every repository · Licenses and SBOM
     enabled: true
   tsc:  # JavaScript / TypeScript · Type check

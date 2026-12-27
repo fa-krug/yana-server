@@ -10,7 +10,7 @@ import { applyMigrationsAt } from "./test-support";
 // Real-database test, no driver mocks -- see CLAUDE.md's testing convention
 // and src/lib/db/client.test.ts, which this follows. Each test points
 // DATABASE_PATH at its own temp file, migrates it the way
-// docker-entrypoint.sh does (applyMigrationsAt -> migrate()), then exercises
+// the startup hook does (applyMigrationsAt -> migrate()), then exercises
 // ensureBootstrapUser() through the real getDb()/writeTransaction()
 // singleton. vi.resetModules() plus a dynamic import gives each test a clean
 // module-level `cached` connection and transaction-depth counter, the same

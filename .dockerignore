@@ -10,6 +10,7 @@ parity
 docs
 .github
 .claude
+.agents
 .superpowers
 
 # NOTE: do not add `drizzle` or `drizzle/meta` here -- the runtime stage copies
