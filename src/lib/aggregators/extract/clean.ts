@@ -67,14 +67,19 @@ export function getBaseFilename(filename: string): string {
  */
 export function cleanHtml(html: string): string {
   const $ = cheerio.load(html);
-  $("*")
-    .contents()
-    .filter((_, node) => node.type === "comment")
-    .remove();
-  $.root()
-    .contents()
-    .filter((_, node) => node.type === "comment")
-    .remove();
+  // Not `$("*").contents()`: cheerio builds that list by concatenating one
+  // element's children at a time, which is quadratic in the number of elements.
+  // This runs on every scraped article on every aggregation run, on the event
+  // loop, so 40,000 elements cost seconds here and far longer on a Pi.
+  for (const parent of [
+    $.root(),
+    ...$("*")
+      .toArray()
+      .map((element) => $(element)),
+  ]) {
+    const comments = parent.contents().filter((_, node) => node.type === "comment");
+    if (comments.length > 0) comments.remove();
+  }
   return $.html();
 }
 

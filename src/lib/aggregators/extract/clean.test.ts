@@ -25,6 +25,18 @@ describe("HTML cleaning utilities", () => {
   });
 
   describe("cleanHtml", () => {
+    it("removes comments at every depth, outside <html> included", () => {
+      const cleaned = cleanHtml("<!--a--><div><!--b--><p>x<!--c--></p></div><!--d-->");
+      expect(cleaned).not.toContain("<!--");
+      expect(cleaned).toContain("<div><p>x</p></div>");
+    });
+
+    it("stays linear in the number of elements", () => {
+      // The quadratic version needs over 20s for this, i.e. it hits the test
+      // timeout, so no wall-clock assertion is needed here.
+      expect(cleanHtml("a<br>".repeat(100_000))).toContain("a<br>a");
+    });
+
     it("removes HTML comments", () => {
       const html = "<!-- top comment --><div><p>Hello<!-- inner comment --></p></div>";
       const cleaned = cleanHtml(html);

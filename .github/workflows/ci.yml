@@ -231,10 +231,16 @@ jobs:
           echo "$TAGS" | while read -r tag; do
             if [ -z "$tag" ]; then continue; fi
             echo "Creating manifest for $tag"
-            docker manifest create "$tag" \
-              --amend "$tag-linux-amd64" \
-              --amend "$tag-linux-arm64"
-            docker manifest push "$tag"
+            # Docker Hub answers the odd 502, which would skip the whole deploy.
+            for attempt in 1 2 3; do
+              if docker manifest create "$tag" \
+                --amend "$tag-linux-amd64" \
+                --amend "$tag-linux-arm64" &&
+                docker manifest push "$tag"; then break; fi
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              echo "Attempt $attempt for $tag failed, retrying"
+              sleep $((attempt * 10))
+            done
           done
 
   # Deploy via Arcane: redeploy the `yana` project (pull the new image and
@@ -259,6 +265,11 @@ jobs:
       - uses: getarcaneapp/setup-cli@v1
         with:
           version: 3.0.1
+          # The action looks the release up through the GitHub API even for an
+          # exact version. Without a token that call counts against the runner
+          # IP's shared 60/hour limit, and the deploy fails with "API rate limit
+          # exceeded" before Arcane is contacted at all.
+          github-token: ${{ github.token }}
       - name: Redeploy Arcane project
         env:
           ARCANE_URL: https://arcane.fa-krug.de
