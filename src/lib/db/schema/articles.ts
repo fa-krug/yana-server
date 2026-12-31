@@ -226,6 +226,11 @@ export const articleBlocks = sqliteTable(
      */
     uniqueIndex("uniq_block_position").on(table.articleId, table.parentId, table.position),
     index("article_blocks_tree_idx").on(table.articleId, table.parentId, table.position),
+    // Serves the parentId cascade, which neither index above can: both lead with
+    // articleId, and SQLite looks a deleted row's children up by parentId alone.
+    // Without this, every deleted block scans the whole table on the event loop
+    // -- retention and article rewrites froze the server for minutes that way.
+    index("article_blocks_parent_idx").on(table.parentId),
     index("article_blocks_image_ref_idx").on(table.imageRef),
     // GET /api/v1/images/[hash] ownership path 3 queries embedThumbnailRef on
     // equality (an embed's localized poster is stored there); without this it scans.
