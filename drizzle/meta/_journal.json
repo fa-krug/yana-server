@@ -176,6 +176,13 @@
       "when": 1789588421094,
       "tag": "0024_merge_duplicate_articles",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798703061034,
+      "tag": "0025_index_article_blocks_parent",
+      "breakpoints": true
     }
   ]
 }

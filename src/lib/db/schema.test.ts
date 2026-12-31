@@ -113,6 +113,39 @@ describe("migrations", () => {
     connection.close();
   });
 
+  // SQLite never indexes a foreign key's own column. Deleting a parent row then
+  // scans the whole child table, once per deleted row, and better-sqlite3 does
+  // it on the event loop: `article_blocks.parent_id` shipped like that and froze
+  // the server until its health check failed.
+  it("indexes every foreign key whose child table can grow large", () => {
+    // Child tables a person fills by hand, so a scan of one costs nothing.
+    const smallTables = new Set(["feeds", "tags"]);
+    const connection = freshDatabase();
+    const tables = connection
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+      .pluck()
+      .all() as string[];
+
+    let checked = 0;
+    const unindexed: string[] = [];
+    for (const table of tables) {
+      if (smallTables.has(table)) continue;
+      const foreignKeys = connection.pragma(`foreign_key_list("${table}")`) as { from: string }[];
+      const indexes = connection.pragma(`index_list("${table}")`) as { name: string }[];
+      const leadingColumns = indexes.map(
+        ({ name }) => (connection.pragma(`index_info("${name}")`) as { name: string }[])[0]?.name,
+      );
+      for (const { from } of foreignKeys) {
+        checked += 1;
+        if (!leadingColumns.includes(from)) unindexed.push(`${table}.${from}`);
+      }
+    }
+
+    expect(checked).toBeGreaterThan(0);
+    expect(unindexed).toEqual([]);
+    connection.close();
+  });
+
   it("keeps Django's redundant display_name index next to the unique one", () => {
     const connection = freshDatabase();
     const names = connection

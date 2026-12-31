@@ -1,0 +1,1 @@
+CREATE INDEX `article_blocks_parent_idx` ON `article_blocks` (`parent_id`);
