@@ -190,6 +190,21 @@ describe("the tags queries and actions", () => {
     });
   });
 
+  describe("listTagChoices", () => {
+    it("lists the user's own tags by name, with only the columns a picker shows", async () => {
+      await currentUserId();
+      const tech = await actions.createTag({ name: "Tech", color: "blue" });
+      const news = await actions.createTag({ name: "News" });
+      expect(await queries.listTagChoices()).toEqual([
+        { id: news.id, name: "News", color: DEFAULT_TAG_COLOR },
+        { id: tech.id, name: "Tech", color: "blue" },
+      ]);
+
+      await switchToOtherUser();
+      expect(await queries.listTagChoices()).toEqual([]);
+    });
+  });
+
   describe("deleteTags", () => {
     it("detaches feeds without deleting them", async () => {
       await currentUserId();

@@ -43,8 +43,7 @@ import {
 } from "@/lib/aggregators/specs";
 import type { Feed, Tag } from "@/lib/db/schema";
 import { AlertCircle } from "lucide-react";
-import { TagBadge } from "@/components/tags/tag-badge";
-import { TagColorDot } from "@/components/tags/tag-color-dot";
+import { TagSelect } from "@/components/tags/tag-select";
 import { IdentifierAutocomplete } from "./identifier-autocomplete";
 
 /**
@@ -398,45 +397,14 @@ export function FeedForm({
 
       <div className="grid gap-2">
         <Label htmlFor="tags">{t("form.tags")}</Label>
-        <Select
-          multiple
+        <TagSelect
+          id="tags"
+          tags={tags}
           value={tagIds}
-          onValueChange={(val: string[]) => setTagIds(val)}
-          items={tags.map((tag) => ({ value: String(tag.id), label: tag.name }))}
+          onValueChange={setTagIds}
+          placeholder={t("form.tagsPlaceholder")}
           disabled={busy}
-        >
-          <SelectTrigger id="tags">
-            <SelectValue placeholder={t("form.tagsPlaceholder")}>
-              {tagIds.length === 0 ? (
-                <span className="text-muted-foreground">{t("form.tagsPlaceholder")}</span>
-              ) : (
-                <div className="flex gap-1 flex-wrap">
-                  {tagIds.map((id) => {
-                    const tag = tags.find((t) => String(t.id) === id);
-                    return tag ? (
-                      <TagBadge
-                        key={id}
-                        name={tag.name}
-                        color={tag.color}
-                        className="text-[10px] px-1.5 h-4"
-                      />
-                    ) : null;
-                  })}
-                </div>
-              )}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {tags.map((tag) => (
-              <SelectItem key={tag.id} value={String(tag.id)}>
-                <span className="flex items-center gap-2">
-                  <TagColorDot color={tag.color} />
-                  {tag.name}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
       </div>
 
       {feed && (

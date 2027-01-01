@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 
 /**
  * What a detail route (`/articles/[id]`, `/feeds/[id]`, `/tags/[id]`,
- * `/users/[id]`, `/jobs/[id]`) renders once its record promise resolves to
+ * `/timelines/[id]`, `/users/[id]`, `/jobs/[id]`) renders once its record promise resolves to
  * `null` -- a missing id, someone else's row, or (for `/jobs/[id]`) an
  * ownerless job a non-admin may not see. See the instant-render-no-fallback
  * migration's design note (`src/app/(app)/settings/page.tsx`) for why these

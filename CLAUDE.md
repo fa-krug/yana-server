@@ -73,7 +73,7 @@ behavior ever needs to be reconstructed.
 │   │   │                           #   the keep-existing sentinel, the mask
 │   │   │                           #   placeholder, statusBadgeIn(),
 │   │   │                           #   reportOutcomeIn() — phase 7's second consumer
-│   │   ├── record-not-found.tsx    # what all five [id] routes render when the
+│   │   ├── record-not-found.tsx    # what all six [id] routes render when the
 │   │   │                           #   record promise resolves to null — one
 │   │   │                           #   message for every reason it can be
 │   │   ├── user-avatar.tsx         # image, else initials on a colour from the id
@@ -676,8 +676,9 @@ IntlMessages }` form is next-intl **3** and is a silent no-op here; 4.x
   reason is what makes the rule reusable:**
   - **A table body's rows** — `TableRowsSkeleton` in
     `src/components/data-skeleton.tsx`, the fallback under a real chrome row and
-    a real `<thead>` on all five list routes (`src/components/*/…-list-region.tsx`
-    for articles, feeds, tags, users and jobs). How many rows come back is
+    a real `<thead>` on all six list routes (`src/components/*/…-list-region.tsx`
+    for articles, feeds, tags, users and jobs, `timelines-table.tsx` for
+    timelines). How many rows come back is
     unknown until the query returns, so there is no row count to render
     disabled.
   - **`/account`'s passkey list** (`src/components/account/passkey-section.tsx`)
@@ -749,14 +750,14 @@ IntlMessages }` form is next-intl **3** and is a silent no-op here; 4.x
     gate into. Its `await requireAdmin()` is therefore also the thing that opts
     that route out of prerendering (see the `connection()` bullet).
   - **The deciding record read on a detail route → into a promise, and those
-    routes now render a not-found _state_ instead of answering 404.** All five
-    (`/articles/[id]`, `/feeds/[id]`, `/tags/[id]`, `/users/[id]`, `/jobs/[id]`)
-    hand an unawaited record promise to a section that consumes it with `use()`
-    and renders `<RecordNotFound>` (`src/components/record-not-found.tsx`) when
+    routes now render a not-found _state_ instead of answering 404.** All six
+    (`/articles/[id]`, `/feeds/[id]`, `/tags/[id]`, `/timelines/[id]`,
+    `/users/[id]`, `/jobs/[id]`) hand an unawaited record promise to a section
+    that consumes it with `use()` and renders `<RecordNotFound>` (`src/components/record-not-found.tsx`) when
     it resolves to `null`. **This was an explicit user decision**, taken with
     the trade-off on the table — instant rendering everywhere, against a real
-    404 on five routes — and Finding 1 below is why it cost less than it
-    appears: four of those five had not been answering 404 for some time
+    404 on what were five routes then — and Finding 1 below is why it cost less
+    than it appears: four of those five had not been answering 404 for some time
     already. The copy is deliberately identical for every reason a record can be
     missing (gone, never existed, someone else's, an ownerless job a non-admin
     may not see), the same "every refusal is indistinguishable" principle the
@@ -3854,6 +3855,21 @@ event.payload)` needed no change at all to carry the new event type, since
   - **At least one tag is required on save, yet a timeline can have none.**
     Deleting a tag cascades to `timeline_tags` only; the timeline and its
     position are kept. Every reader has to cope with an empty tag list.
+
+  The web UI (`src/app/(app)/timelines/`, `src/components/timelines/`) follows
+  `/tags`, and is mostly used on a phone, inside the iOS app's web view. Where
+  it differs:
+  - **The list is never paged, searched or sorted**, because
+    `reorderTimelines()` wants every id exactly once. So it takes no
+    `searchParams`, and the page hands a promise to `<TimelinesSection>` instead
+    of using the `…-list-region.tsx` split.
+  - **Moves are optimistic and may overlap.** Each sends the complete order as
+    displayed, so the last one decides. The button at either end is
+    `aria-disabled`, not `disabled`, or a keyboard user would lose the focus on
+    reaching it.
+  - **A web view has no reload button**, so `orderOutdated` and `tagNotFound`
+    refresh the page's data themselves, and the form drops a tag that no longer
+    exists from the selection.
 
 - **`syncArticles` selects a named column list, never `db.select()`.**
   `plainText` is the largest column on the table and does not appear in

@@ -29,6 +29,7 @@ const DESCRIPTIONS: Partial<Record<string, DescriptionKey>> = {
   "/articles": "dashboard.sections.articles",
   "/feeds": "dashboard.sections.feeds",
   "/tags": "dashboard.sections.tags",
+  "/timelines": "dashboard.sections.timelines",
   "/users": "dashboard.sections.users",
   "/integrations": "dashboard.sections.integrations",
   "/ai": "dashboard.sections.ai",

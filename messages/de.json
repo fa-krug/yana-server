@@ -4,6 +4,7 @@
     "feeds": "Feeds",
     "articles": "Artikel",
     "tags": "Tags",
+    "timelines": "Timelines",
     "users": "Benutzer",
     "settings": "Einstellungen",
     "integrations": "Integrationen",
@@ -244,14 +245,51 @@
     "noneSelected": "Wähle zuerst mindestens einen Tag aus."
   },
   "timelines": {
+    "new": "Neue Timeline",
+    "columns": {
+      "name": "Name",
+      "order": "Reihenfolge"
+    },
+    "noTags": "Leer, bis ein Tag hinzugefügt wird.",
+    "moveUp": "{name} nach oben verschieben",
+    "moveDown": "{name} nach unten verschieben",
+    "moved": "{name} ist jetzt Nummer {position} von {total}.",
+    "empty": {
+      "title": "Noch keine Timelines",
+      "description": "Eine Timeline zeigt die Artikel aller Feeds, die mindestens einen ihrer Tags haben, und merkt sich die Leseposition. So lassen sich aktuelle Nachrichten in einer Timeline verfolgen, während in einer anderen alles wartet, was nicht eilt.",
+      "create": "Timeline anlegen"
+    },
+    "needsTags": {
+      "description": "Timelines bestehen aus Tags, und bisher gibt es keine. Zuerst einen Tag anlegen und einigen Feeds zuweisen.",
+      "create": "Tag anlegen"
+    },
+    "form": {
+      "name": "Name",
+      "tags": "Tags",
+      "tagsPlaceholder": "Tags auswählen",
+      "tagsHelp": "Die Timeline zeigt die Artikel aller Feeds, die mindestens einen dieser Tags haben.",
+      "create": "Timeline anlegen",
+      "save": "Timeline speichern",
+      "created": "Timeline angelegt",
+      "saved": "Timeline gespeichert"
+    },
+    "deleteAction": "Timeline löschen",
+    "deleteConfirm": "Löschen",
+    "deleteTitle": "{name} löschen?",
+    "deleteDescription": "{name} wird mitsamt der Leseposition gelöscht. Feeds, Artikel und Tags bleiben erhalten.",
+    "bulkDeleteTitle": "{count, plural, one {Diese Timeline löschen?} other {Diese # Timelines löschen?}}",
+    "bulkDeleteDescription": "{count, plural, one {Die Timeline wird mitsamt ihrer Leseposition} other {Die # Timelines werden mitsamt ihren Lesepositionen}} gelöscht. Feeds, Artikel und Tags bleiben erhalten.",
+    "deleted": "{count, plural, one {# Timeline gelöscht} other {# Timelines gelöscht}}",
+    "deletedNone": "Es wurde nichts gelöscht, weil es diese Timelines nicht mehr gibt.",
     "saveFailed": "Diese Timeline konnte nicht gespeichert werden",
+    "deleteFailed": "Das Löschen ist fehlgeschlagen. Versuche es erneut.",
     "requestFailed": "Der Server hat nicht geantwortet. Prüfe deine Verbindung und versuche es erneut.",
     "sessionEnded": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
     "nameTaken": "Eine Timeline mit diesem Namen existiert bereits.",
     "notFound": "Diese Timeline gibt es nicht mehr.",
     "tagRequired": "Wähle mindestens einen Tag aus.",
-    "tagNotFound": "Einen der ausgewählten Tags gibt es nicht mehr. Lade die Seite neu und versuche es erneut.",
-    "orderOutdated": "Deine Timelines haben sich inzwischen geändert. Lade die Seite neu und versuche es erneut."
+    "tagNotFound": "Einen der ausgewählten Tags gibt es nicht mehr. Er wurde aus der Auswahl entfernt. Prüfe die Tags und speichere erneut.",
+    "orderOutdated": "Deine Timelines haben sich inzwischen geändert. Die Liste ist jetzt wieder aktuell, versuche es also erneut."
   },
   "feeds": {
     "sessionEnded": "Deine Sitzung ist beendet. Melde dich erneut an, um fortzufahren.",
@@ -656,6 +694,7 @@
       "articles": "Artikel durchsuchen und lesen.",
       "feeds": "Abonnierte Feeds hinzufügen und bearbeiten.",
       "tags": "Artikel mit Tags organisieren.",
+      "timelines": "Feeds in Timelines mit eigener Leseposition aufteilen.",
       "users": "Benutzerkonten dieser Instanz verwalten.",
       "integrations": "YouTube- und Reddit-Zugangsdaten verbinden.",
       "ai": "KI-Anbieter und dessen Einstellungen konfigurieren.",
