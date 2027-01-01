@@ -13,6 +13,8 @@ function seedOwnershipGraph(connection: Database.Database): void {
     INSERT INTO tags (id, name, user_id) VALUES (1, 'News', 'u1');
     INSERT INTO feeds (id, name, user_id) VALUES (1, 'f', 'u1');
     INSERT INTO feed_tags (feed_id, tag_id) VALUES (1, 1);
+    INSERT INTO timelines (id, name, user_id) VALUES (1, 'Daily', 'u1');
+    INSERT INTO timeline_tags (timeline_id, tag_id) VALUES (1, 1);
     INSERT INTO articles (id, name, identifier, date, feed_id) VALUES (1, 'a', 'i', 0, 1);
     INSERT INTO article_blocks (id, article_id, parent_id, position, kind)
       VALUES (1, 1, NULL, 0, 'list');
@@ -44,6 +46,8 @@ describe("migrations", () => {
       "feeds",
       "tags",
       "feed_tags",
+      "timelines",
+      "timeline_tags",
       "articles",
       "article_blocks",
       "article_inline_runs",
@@ -119,7 +123,7 @@ describe("migrations", () => {
   // the server until its health check failed.
   it("indexes every foreign key whose child table can grow large", () => {
     // Child tables a person fills by hand, so a scan of one costs nothing.
-    const smallTables = new Set(["feeds", "tags"]);
+    const smallTables = new Set(["feeds", "tags", "timelines"]);
     const connection = freshDatabase();
     const tables = connection
       .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
@@ -252,6 +256,8 @@ describe("migrations", () => {
       "tags",
       "feeds",
       "feed_tags",
+      "timelines",
+      "timeline_tags",
       "articles",
       "article_blocks",
       "article_inline_runs",

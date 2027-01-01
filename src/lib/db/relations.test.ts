@@ -37,6 +37,8 @@ describe("relations", () => {
       .run();
     db.insert(schema.tags).values({ id: 1, name: "News", userId: "u1" }).run();
     db.insert(schema.feedTags).values({ feedId: 1, tagId: 1 }).run();
+    db.insert(schema.timelines).values({ id: 1, name: "Daily", userId: "u1" }).run();
+    db.insert(schema.timelineTags).values({ timelineId: 1, tagId: 1 }).run();
     db.insert(schema.articles)
       .values({ id: 1, name: "Article", identifier: "i1", date: new Date(0), feedId: 1 })
       .run();
@@ -112,6 +114,21 @@ describe("relations", () => {
     const settings = await db.query.userSettings.findFirst({ with: { owner: true } });
 
     expect(settings?.owner.email).toBe("u1@example.com");
+  });
+
+  it("traverses timelines -> owner, timelineTags -> tag, and back", async () => {
+    const timeline = await db.query.timelines.findFirst({
+      with: { owner: true, timelineTags: { with: { tag: true } } },
+    });
+    const tag = await db.query.tags.findFirst({
+      with: { timelineTags: { with: { timeline: true } } },
+    });
+    const user = await db.query.users.findFirst({ with: { timelines: true } });
+
+    expect(timeline?.owner.email).toBe("u1@example.com");
+    expect(timeline?.timelineTags.map((link) => link.tag.name)).toEqual(["News"]);
+    expect(tag?.timelineTags.map((link) => link.timeline.name)).toEqual(["Daily"]);
+    expect(user?.timelines.map((row) => row.name)).toEqual(["Daily"]);
   });
 
   it("traverses feeds -> owner, articles, feedTags", async () => {

@@ -2,7 +2,7 @@ import { relations } from "drizzle-orm";
 
 import { articleBlocks, articleInlineRuns, articles } from "./schema/articles";
 import { accounts, passkeys, sessions } from "./schema/auth";
-import { feedTags, feeds, tags } from "./schema/feeds";
+import { feedTags, feeds, tags, timelines, timelineTags } from "./schema/feeds";
 import { redditSubreddits, youtubeChannels } from "./schema/references";
 import { userSettings, users } from "./schema/users";
 
@@ -17,6 +17,7 @@ export * from "./schema/users";
 export const usersRelations = relations(users, ({ many, one }) => ({
   feeds: many(feeds),
   tags: many(tags),
+  timelines: many(timelines),
   settings: one(userSettings),
   // Better Auth's satellite tables. It never traverses these itself -- its
   // adapter issues plain selects -- but the account page (task 6) lists a
@@ -68,11 +69,25 @@ export const feedsRelations = relations(feeds, ({ many, one }) => ({
 export const tagsRelations = relations(tags, ({ many, one }) => ({
   owner: one(users, { fields: [tags.userId], references: [users.id] }),
   feedTags: many(feedTags),
+  timelineTags: many(timelineTags),
 }));
 
 export const feedTagsRelations = relations(feedTags, ({ one }) => ({
   feed: one(feeds, { fields: [feedTags.feedId], references: [feeds.id] }),
   tag: one(tags, { fields: [feedTags.tagId], references: [tags.id] }),
+}));
+
+export const timelinesRelations = relations(timelines, ({ many, one }) => ({
+  owner: one(users, { fields: [timelines.userId], references: [users.id] }),
+  timelineTags: many(timelineTags),
+}));
+
+export const timelineTagsRelations = relations(timelineTags, ({ one }) => ({
+  timeline: one(timelines, {
+    fields: [timelineTags.timelineId],
+    references: [timelines.id],
+  }),
+  tag: one(tags, { fields: [timelineTags.tagId], references: [tags.id] }),
 }));
 
 export const articlesRelations = relations(articles, ({ many, one }) => ({
