@@ -14,6 +14,9 @@ import {
   SyncPageSchema,
   SyncResyncRequiredSchema,
   TagSchema,
+  TimelinePositionPatchBodySchema,
+  TimelinePositionSchema,
+  TimelineSchema,
 } from "./schemas";
 import { defineEndpoint, type EndpointDoc } from "./define";
 
@@ -251,13 +254,14 @@ export const ENDPOINT_REGISTRY: EndpointDoc[] = [
     method: "GET",
     path: "/api/v1/jobs/events",
     tag: "Jobs",
-    summary: "Live job/run/reading-position notifications (SSE)",
+    summary: "Live job/run/position notifications (SSE)",
     description:
-      "A long-lived `text/event-stream` connection carrying `job`, `run` and " +
-      "`readingPosition` events for the caller, in place of polling " +
+      "A long-lived `text/event-stream` connection carrying `job`, `run`, " +
+      "`readingPosition` and `timelinePosition` events for the caller, in place of polling " +
       "`GET /api/v1/runs/{id}`. Best-effort: a dropped connection loses only low-latency " +
       "notification, never data -- the `jobs`/`runs` tables and " +
-      "`GET /api/v1/reading-position` remain the source of truth to fall back to. See the " +
+      "`GET /api/v1/reading-position` and `GET /api/v1/timelines` remain the source of truth " +
+      "to fall back to. See the " +
       "SSE events overview for the payload shapes and reconnection guidance.",
     auth: "bearer-or-cookie",
     response: {
@@ -265,7 +269,8 @@ export const ENDPOINT_REGISTRY: EndpointDoc[] = [
       schema: ApiEventPayloadSchema,
       description:
         "One event per SSE `data:` frame -- the bare payload only; the event name " +
-        "(`job`/`run`/`readingPosition`) is carried in the SSE `event:` line, never in the " +
+        "(`job`/`run`/`readingPosition`/`timelinePosition`) is carried in the SSE `event:` " +
+        "line, never in the " +
         "JSON body. See the SSE events overview.",
       contentType: "text/event-stream",
     },
@@ -306,8 +311,11 @@ export const ENDPOINT_REGISTRY: EndpointDoc[] = [
     tag: "Reading position",
     summary: "Get the cross-device current-article pointer",
     description:
-      "Returns the caller's current reading position, or `{ articleId: null, updatedAt: null " +
-      "}` if it was never set.",
+      "Returns the caller's current reading position in the built-in timeline of all articles, " +
+      "or `{ articleId: null, articleCreatedAt: null, updatedAt: null }` if it was never set. " +
+      "`articleCreatedAt` is the article's `createdAt`; it survives the article's deletion, and " +
+      "is null beside a non-null `articleId` only for a position set before the server recorded " +
+      "it whose article was already gone.",
     auth: "bearer-or-cookie",
     response: {
       status: 200,
@@ -323,7 +331,8 @@ export const ENDPOINT_REGISTRY: EndpointDoc[] = [
     tag: "Reading position",
     summary: "Set the cross-device current-article pointer",
     description:
-      "Sets the pointer to `articleId`, stamping `updatedAt` with the server's clock. " +
+      "Sets the pointer to `articleId`, stamping `updatedAt` with the server's clock and " +
+      "reading `articleCreatedAt` off the article. " +
       "Last-writer-wins across devices. Publishes a `readingPosition` SSE event to every " +
       "other open `GET /api/v1/jobs/events` connection for the caller.",
     auth: "bearer-or-cookie",
@@ -340,6 +349,56 @@ export const ENDPOINT_REGISTRY: EndpointDoc[] = [
         status: 404,
         code: "not_found",
         when: "the article doesn't exist, or its feed isn't owned by the caller.",
+      },
+    ],
+  }),
+
+  defineEndpoint({
+    method: "GET",
+    path: "/api/v1/timelines",
+    tag: "Timelines",
+    summary: "List the caller's timelines with their reading positions",
+    description:
+      "Returns every timeline the caller has defined, ordered by `sortOrder`, then `id`. " +
+      "`tagIds` is empty when every tag the timeline had has been deleted. `position` is null " +
+      "until one is first set. The built-in timeline of all articles is not listed; its " +
+      "position is `GET /api/v1/reading-position`.",
+    auth: "bearer-or-cookie",
+    response: {
+      status: 200,
+      schema: z.object({ timelines: z.array(TimelineSchema) }),
+      description: "The caller's timelines.",
+    },
+    errors: [{ status: 401, code: "unauthorized", when: "no valid Bearer token or session." }],
+  }),
+
+  defineEndpoint({
+    method: "PATCH",
+    path: "/api/v1/timelines/{id}/position",
+    tag: "Timelines",
+    summary: "Set a timeline's reading position",
+    description:
+      "Sets the position to `articleId`, stamping `updatedAt` with the server's clock and " +
+      "reading `articleCreatedAt` off the article. Last-writer-wins across devices. The " +
+      "article's feed does not have to be in the timeline, since a feed can be retagged at any " +
+      "time. Publishes a `timelinePosition` SSE event to every open " +
+      "`GET /api/v1/jobs/events` connection for the caller.",
+    auth: "bearer-or-cookie",
+    request: { body: TimelinePositionPatchBodySchema },
+    response: {
+      status: 200,
+      schema: TimelinePositionSchema,
+      description: "The position after the update.",
+    },
+    errors: [
+      { status: 400, code: "invalid_body", when: "articleId is missing or not an integer." },
+      { status: 401, code: "unauthorized", when: "no valid Bearer token or session." },
+      {
+        status: 404,
+        code: "not_found",
+        when:
+          "the timeline doesn't exist or isn't the caller's, or the article doesn't exist or " +
+          "its feed isn't owned by the caller.",
       },
     ],
   }),

@@ -3,7 +3,7 @@
   "info": {
     "title": "Yana Client API",
     "version": "1",
-    "description": "# Yana Client API\n\nThe versioned HTTP API a native client (or the web UI itself, for images)\nuses to read and modify a signed-in user's feeds, tags, articles and AI\nconfiguration. `v1` is the only version today.\n\n**Base URL**: this server's own origin, e.g. `https://yana.example.com`.\n\n**Errors** always take the shape `{ \"error\": { \"code\": \"...\", \"message\": \"...\" } }`.\n`code` is stable and machine-readable; `message` is written by the server\nfor a human and never echoes anything the caller submitted. See the Errors\nsection below for the full code index.\n\n**Dates** are always ISO 8601 (`Date.prototype.toISOString()`).\n\n## Errors\n\nEvery error takes the shape `{ \"error\": { \"code\": \"...\", \"message\": \"...\" } }`. `message` is server-authored prose for a human and never echoes anything the caller submitted.\n\n| Code | Emitted by |\n|---|---|\n| `invalid_body` | `PATCH /api/v1/articles/{id}`, `PATCH /api/v1/reading-position` |\n| `invalid_prompt` | `POST /api/v1/ai/prompt` |\n| `no_active_provider` | `POST /api/v1/ai/prompt` |\n| `no_code_empty_body` | `GET /device/pair` |\n| `not_found` | `PATCH /api/v1/articles/{id}`, `GET /api/v1/articles/{id}/content`, `POST /api/v1/articles/{id}/reload`, `GET /api/v1/runs/{id}`, `GET /api/v1/jobs/{id}`, `GET /api/v1/images/{hash}`, `PATCH /api/v1/reading-position` |\n| `provider_error` | `POST /api/v1/ai/prompt` |\n| `provider_unauthorized` | `POST /api/v1/ai/prompt` |\n| `unauthorized` | `GET /api/v1/feeds`, `GET /api/v1/tags`, `GET /api/v1/articles/sync`, `PATCH /api/v1/articles/{id}`, `GET /api/v1/articles/{id}/content`, `POST /api/v1/articles/{id}/reload`, `POST /api/v1/aggregate`, `GET /api/v1/runs/{id}`, `GET /api/v1/jobs/{id}`, `GET /api/v1/jobs/events`, `GET /api/v1/images/{hash}`, `GET /api/v1/reading-position`, `PATCH /api/v1/reading-position`, `POST /api/v1/ai/prompt`, `POST /api/v1/auth/webview-session-token`, `GET /api/v1/openapi.json` |\n\n## Conventions\n\n- **Dates** are always ISO 8601 (`Date.prototype.toISOString()`).\n- **Pagination**: `GET /api/v1/articles/sync` is the only paginated endpoint. `limit`\n  caps rows *per stream* per call (default 200, clamped to `[1, 500]`), and `cursor` is\n  opaque -- pass back the previous response's `nextCursor` to continue.\n- **Not found vs. forbidden**: every ownership check answers 404, never 403, for a row\n  that exists but isn't the caller's -- this prevents an authenticated caller from\n  learning that a given id exists at all through the response code alone."
+    "description": "# Yana Client API\n\nThe versioned HTTP API a native client (or the web UI itself, for images)\nuses to read and modify a signed-in user's feeds, tags, articles and AI\nconfiguration. `v1` is the only version today.\n\n**Base URL**: this server's own origin, e.g. `https://yana.example.com`.\n\n**Errors** always take the shape `{ \"error\": { \"code\": \"...\", \"message\": \"...\" } }`.\n`code` is stable and machine-readable; `message` is written by the server\nfor a human and never echoes anything the caller submitted. See the Errors\nsection below for the full code index.\n\n**Dates** are always ISO 8601 (`Date.prototype.toISOString()`).\n\n## Errors\n\nEvery error takes the shape `{ \"error\": { \"code\": \"...\", \"message\": \"...\" } }`. `message` is server-authored prose for a human and never echoes anything the caller submitted.\n\n| Code | Emitted by |\n|---|---|\n| `invalid_body` | `PATCH /api/v1/articles/{id}`, `PATCH /api/v1/reading-position`, `PATCH /api/v1/timelines/{id}/position` |\n| `invalid_prompt` | `POST /api/v1/ai/prompt` |\n| `no_active_provider` | `POST /api/v1/ai/prompt` |\n| `no_code_empty_body` | `GET /device/pair` |\n| `not_found` | `PATCH /api/v1/articles/{id}`, `GET /api/v1/articles/{id}/content`, `POST /api/v1/articles/{id}/reload`, `GET /api/v1/runs/{id}`, `GET /api/v1/jobs/{id}`, `GET /api/v1/images/{hash}`, `PATCH /api/v1/reading-position`, `PATCH /api/v1/timelines/{id}/position` |\n| `provider_error` | `POST /api/v1/ai/prompt` |\n| `provider_unauthorized` | `POST /api/v1/ai/prompt` |\n| `unauthorized` | `GET /api/v1/feeds`, `GET /api/v1/tags`, `GET /api/v1/articles/sync`, `PATCH /api/v1/articles/{id}`, `GET /api/v1/articles/{id}/content`, `POST /api/v1/articles/{id}/reload`, `POST /api/v1/aggregate`, `GET /api/v1/runs/{id}`, `GET /api/v1/jobs/{id}`, `GET /api/v1/jobs/events`, `GET /api/v1/images/{hash}`, `GET /api/v1/reading-position`, `PATCH /api/v1/reading-position`, `GET /api/v1/timelines`, `PATCH /api/v1/timelines/{id}/position`, `POST /api/v1/ai/prompt`, `POST /api/v1/auth/webview-session-token`, `GET /api/v1/openapi.json` |\n\n## Conventions\n\n- **Dates** are always ISO 8601 (`Date.prototype.toISOString()`).\n- **Pagination**: `GET /api/v1/articles/sync` is the only paginated endpoint. `limit`\n  caps rows *per stream* per call (default 200, clamped to `[1, 500]`), and `cursor` is\n  opaque -- pass back the previous response's `nextCursor` to continue.\n- **Not found vs. forbidden**: every ownership check answers 404, never 403, for a row\n  that exists but isn't the caller's -- this prevents an authenticated caller from\n  learning that a given id exists at all through the response code alone."
   },
   "servers": [
     {
@@ -39,7 +39,7 @@
     },
     {
       "name": "Jobs",
-      "description": "`GET /api/v1/jobs/events` is a single long-lived Server-Sent-Events\nconnection carrying three event types for the caller:\n\n- `job` -- one background job's status/progress changed.\n- `run` -- a run's aggregate counters changed (see `POST /api/v1/aggregate`).\n- `readingPosition` -- another device moved the reading-position pointer.\n\nThis is a best-effort, low-latency notification layer, not the source of\ntruth: a dropped connection loses nothing except immediacy. A reconnecting\nclient should always re-poll to recover its actual current state, since\nevents missed while disconnected are not replayed -- which endpoint to poll\ndepends on what was being tracked: `GET /api/v1/runs/{id}` for a run started\nby `POST /api/v1/aggregate`, `GET /api/v1/jobs/{id}` for a standalone job\nthat has no run (an `article.reload` job has `runId: null` and is invisible\nto `runs/{id}`), or `GET /api/v1/reading-position` for the reading-position\npointer. The server sends an SSE\ncomment ping every 15 seconds to keep intermediary proxies from treating a\nquiet connection as dead; conforming SSE clients ignore comment lines.\n\n**The event type is carried in the SSE `event:` line, never in the JSON\nbody.** Each `data:` frame is the bare payload only (job/run/reading-position\nfields, with no `type` discriminant) -- read which of the three event types\nit is from `event:`, not from the parsed JSON."
+      "description": "`GET /api/v1/jobs/events` is a single long-lived Server-Sent-Events\nconnection carrying four event types for the caller:\n\n- `job` -- one background job's status/progress changed.\n- `run` -- a run's aggregate counters changed (see `POST /api/v1/aggregate`).\n- `readingPosition` -- another device moved the reading-position pointer.\n- `timelinePosition` -- another device moved the position of one timeline.\n\nThis is a best-effort, low-latency notification layer, not the source of\ntruth: a dropped connection loses nothing except immediacy. A reconnecting\nclient should always re-poll to recover its actual current state, since\nevents missed while disconnected are not replayed -- which endpoint to poll\ndepends on what was being tracked: `GET /api/v1/runs/{id}` for a run started\nby `POST /api/v1/aggregate`, `GET /api/v1/jobs/{id}` for a standalone job\nthat has no run (an `article.reload` job has `runId: null` and is invisible\nto `runs/{id}`), `GET /api/v1/reading-position` for the reading-position\npointer, or `GET /api/v1/timelines` for the positions of the timelines. The server sends an SSE\ncomment ping every 15 seconds to keep intermediary proxies from treating a\nquiet connection as dead; conforming SSE clients ignore comment lines.\n\n**The event type is carried in the SSE `event:` line, never in the JSON\nbody.** Each `data:` frame is the bare payload only (job/run/position\nfields, with no `type` discriminant) -- read which of the four event types\nit is from `event:`, not from the parsed JSON."
     },
     {
       "name": "Images",
@@ -47,7 +47,11 @@
     },
     {
       "name": "Reading position",
-      "description": "A single cross-device \"what article am I reading\" pointer per user, backed\nby two columns on their settings row -- not a history, just the current\nposition. `PATCH` is last-writer-wins across devices; there is no\nconflict resolution beyond \"the most recent write's timestamp wins.\"\n\nEvery device with an open `GET /api/v1/jobs/events` connection receives a\n`readingPosition` event immediately after another device's `PATCH`, so\nopen apps can jump live instead of waiting for their next poll of this\nendpoint."
+      "description": "A single cross-device \"what article am I reading\" pointer per user, backed\nby three columns on their settings row -- not a history, just the current\nposition. It belongs to the built-in timeline of all articles; see Timelines\nfor the others. `PATCH` is last-writer-wins across devices; there is no\nconflict resolution beyond \"the most recent write's timestamp wins.\"\n\nEvery device with an open `GET /api/v1/jobs/events` connection receives a\n`readingPosition` event immediately after another device's `PATCH`, so\nopen apps can jump live instead of waiting for their next poll of this\nendpoint.\n\nThe article can be deleted while the position still points at it. Resume at\nthe first article ordered at or after `(articleCreatedAt, articleId)`, which\nis the order of the timeline itself (`createdAt`, then `id`)."
+    },
+    {
+      "name": "Timelines",
+      "description": "A timeline is a name plus a set of tags, and shows the articles of every feed\ncarrying at least one of them. Timelines are created and edited in the web UI\n(`/timelines`); this API lists them and records how far each has been read.\n\nEach has its own position, with the same last-writer-wins rule and the same\nway of resuming after the article was deleted as the reading position above.\nSetting one publishes a `timelinePosition` event."
     },
     {
       "name": "AI",
@@ -1700,14 +1704,14 @@
     },
     "/api/v1/jobs/events": {
       "get": {
-        "summary": "Live job/run/reading-position notifications (SSE)",
-        "description": "A long-lived `text/event-stream` connection carrying `job`, `run` and `readingPosition` events for the caller, in place of polling `GET /api/v1/runs/{id}`. Best-effort: a dropped connection loses only low-latency notification, never data -- the `jobs`/`runs` tables and `GET /api/v1/reading-position` remain the source of truth to fall back to. See the SSE events overview for the payload shapes and reconnection guidance.",
+        "summary": "Live job/run/position notifications (SSE)",
+        "description": "A long-lived `text/event-stream` connection carrying `job`, `run`, `readingPosition` and `timelinePosition` events for the caller, in place of polling `GET /api/v1/runs/{id}`. Best-effort: a dropped connection loses only low-latency notification, never data -- the `jobs`/`runs` tables and `GET /api/v1/reading-position` and `GET /api/v1/timelines` remain the source of truth to fall back to. See the SSE events overview for the payload shapes and reconnection guidance.",
         "tags": [
           "Jobs"
         ],
         "responses": {
           "200": {
-            "description": "One event per SSE `data:` frame -- the bare payload only; the event name (`job`/`run`/`readingPosition`) is carried in the SSE `event:` line, never in the JSON body. See the SSE events overview.",
+            "description": "One event per SSE `data:` frame -- the bare payload only; the event name (`job`/`run`/`readingPosition`/`timelinePosition`) is carried in the SSE `event:` line, never in the JSON body. See the SSE events overview.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -1786,6 +1790,38 @@
                         "totalJobs",
                         "completedJobs",
                         "failedJobs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "articleId": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "articleCreatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "timelineId": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "articleId",
+                        "articleCreatedAt",
+                        "updatedAt",
+                        "timelineId"
                       ],
                       "additionalProperties": false
                     },
@@ -1950,7 +1986,7 @@
     "/api/v1/reading-position": {
       "get": {
         "summary": "Get the cross-device current-article pointer",
-        "description": "Returns the caller's current reading position, or `{ articleId: null, updatedAt: null }` if it was never set.",
+        "description": "Returns the caller's current reading position in the built-in timeline of all articles, or `{ articleId: null, articleCreatedAt: null, updatedAt: null }` if it was never set. `articleCreatedAt` is the article's `createdAt`; it survives the article's deletion, and is null beside a non-null `articleId` only for a position set before the server recorded it whose article was already gone.",
         "tags": [
           "Reading position"
         ],
@@ -1968,6 +2004,12 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "articleCreatedAt": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
                     "updatedAt": {
                       "nullable": true,
                       "type": "string",
@@ -1977,6 +2019,7 @@
                   },
                   "required": [
                     "articleId",
+                    "articleCreatedAt",
                     "updatedAt"
                   ],
                   "additionalProperties": false
@@ -2025,7 +2068,7 @@
       },
       "patch": {
         "summary": "Set the cross-device current-article pointer",
-        "description": "Sets the pointer to `articleId`, stamping `updatedAt` with the server's clock. Last-writer-wins across devices. Publishes a `readingPosition` SSE event to every other open `GET /api/v1/jobs/events` connection for the caller.",
+        "description": "Sets the pointer to `articleId`, stamping `updatedAt` with the server's clock and reading `articleCreatedAt` off the article. Last-writer-wins across devices. Publishes a `readingPosition` SSE event to every other open `GET /api/v1/jobs/events` connection for the caller.",
         "tags": [
           "Reading position"
         ],
@@ -2043,6 +2086,12 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "articleCreatedAt": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
                     "updatedAt": {
                       "nullable": true,
                       "type": "string",
@@ -2052,6 +2101,7 @@
                   },
                   "required": [
                     "articleId",
+                    "articleCreatedAt",
                     "updatedAt"
                   ],
                   "additionalProperties": false
@@ -2159,6 +2209,310 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "articleId": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "articleId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/timelines": {
+      "get": {
+        "summary": "List the caller's timelines with their reading positions",
+        "description": "Returns every timeline the caller has defined, ordered by `sortOrder`, then `id`. `tagIds` is empty when every tag the timeline had has been deleted. `position` is null until one is first set. The built-in timeline of all articles is not listed; its position is `GET /api/v1/reading-position`.",
+        "tags": [
+          "Timelines"
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's timelines.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "timelines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "tagIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "sortOrder": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "position": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "articleId": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "articleCreatedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "updatedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              }
+                            },
+                            "required": [
+                              "articleId",
+                              "articleCreatedAt",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "tagIds",
+                          "sortOrder",
+                          "position"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "timelines"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "no valid Bearer token or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/timelines/{id}/position": {
+      "patch": {
+        "summary": "Set a timeline's reading position",
+        "description": "Sets the position to `articleId`, stamping `updatedAt` with the server's clock and reading `articleCreatedAt` off the article. Last-writer-wins across devices. The article's feed does not have to be in the timeline, since a feed can be retagged at any time. Publishes a `timelinePosition` SSE event to every open `GET /api/v1/jobs/events` connection for the caller.",
+        "tags": [
+          "Timelines"
+        ],
+        "responses": {
+          "200": {
+            "description": "The position after the update.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "articleId": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "articleCreatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "articleId",
+                    "articleCreatedAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "articleId is missing or not an integer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "no valid Bearer token or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "the timeline doesn't exist or isn't the caller's, or the article doesn't exist or its feed isn't owned by the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {

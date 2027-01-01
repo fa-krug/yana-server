@@ -76,6 +76,20 @@ export type ApiEvent =
         articleId: number;
         updatedAt: string;
       };
+    }
+  | {
+      // The same nudge for one user-defined timeline (`PATCH
+      // /api/v1/timelines/[id]/position`). A type of its own, never a
+      // `timelineId` field on `readingPosition`: released apps would ignore an
+      // unknown field and jump to the article as if it were the position in
+      // the built-in "All" timeline, where they ignore an unknown event type.
+      type: "timelinePosition";
+      payload: {
+        timelineId: number;
+        articleId: number;
+        articleCreatedAt: string;
+        updatedAt: string;
+      };
     };
 
 function channel(userId: string): string {
