@@ -243,6 +243,16 @@
     "notFound": "Diesen Tag gibt es nicht mehr.",
     "noneSelected": "Wähle zuerst mindestens einen Tag aus."
   },
+  "timelines": {
+    "saveFailed": "Diese Timeline konnte nicht gespeichert werden",
+    "requestFailed": "Der Server hat nicht geantwortet. Prüfe deine Verbindung und versuche es erneut.",
+    "sessionEnded": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
+    "nameTaken": "Eine Timeline mit diesem Namen existiert bereits.",
+    "notFound": "Diese Timeline gibt es nicht mehr.",
+    "tagRequired": "Wähle mindestens einen Tag aus.",
+    "tagNotFound": "Einen der ausgewählten Tags gibt es nicht mehr. Lade die Seite neu und versuche es erneut.",
+    "orderOutdated": "Deine Timelines haben sich inzwischen geändert. Lade die Seite neu und versuche es erneut."
+  },
   "feeds": {
     "sessionEnded": "Deine Sitzung ist beendet. Melde dich erneut an, um fortzufahren.",
     "requestFailed": "Der Server hat nicht geantwortet. Prüfe deine Verbindung und versuche es erneut.",

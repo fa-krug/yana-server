@@ -496,19 +496,19 @@ npm run lint && npm run format:check && npm run typecheck && npm test
   _explain why that route deliberately has none_ (its only segment is dynamic,
   so Next already treats it as dynamic — and the comment says to add the call if
   that ever changes). **Do not assume `await connection()` is rare** — after
-  the instant-render-no-fallback migration it survives in fourteen non-test
+  the instant-render-no-fallback migration it survives in sixteen non-test
   files, not two: every `(app)` page body still calls the bare, unawaited
   `connection();` form (an `await` there would make the page function async
   again, which is exactly what that migration removes), but `await
 connection()` is correct wherever the function is already async for its own
   reasons and an extra `await` costs nothing — `src/app/layout.tsx`,
   `src/app/health/route.ts`, `src/app/login/page.tsx` (outside the
-  instant-render page set), `src/app/(app)/api-docs/route.ts`, and eleven
+  instant-render page set), `src/app/(app)/api-docs/route.ts`, and twelve
   `/api/v1` route handlers that reach the database with no earlier awaited
   Dynamic API to opt them out already (`articles/[id]/content`,
   `articles/sync`, `auth/webview-session-token`, `feeds`, `images/[hash]`,
   `jobs/[id]`, `jobs/events`, `openapi.json`, `reading-position`, `runs/[id]`,
-  `tags` — eleven routes, not thirteen). `grep -rl "await connection()" src --include="*.ts"
+  `tags`, `timelines` — twelve routes, not thirteen). `grep -rl "await connection()" src --include="*.ts"
 --include="*.tsx" | grep -v test` is how to re-count; it also matches two
   comment-only mentions that name the call without making it
   (`src/app/api/auth/[...all]/route.ts`, `src/components/crud/use-list-params.ts`),
@@ -3764,11 +3764,11 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
 - **`GET`/`PATCH /api/v1/reading-position`**
   (`src/app/api/v1/reading-position/route.ts`) is the native client's
   cross-device "current article" pointer, letting every paired device
-  converge on the same article. It is **two columns on `user_settings`**
-  (`readingPositionArticleId`/`readingPositionUpdatedAt` in
-  `src/lib/db/schema/users.ts`), not a dedicated table: every user already has
-  exactly one settings row, and this is the same shape as every other
-  per-user preference already living there (`activeAiProvider`, `theme`).
+  converge on the same article. It is **three columns on `user_settings`**
+  (`readingPositionArticleId`/`readingPositionArticleCreatedAt`/
+  `readingPositionUpdatedAt` in `src/lib/db/schema/users.ts`), not a dedicated
+  table: every user already has exactly one settings row, and this is the same
+  shape as every other per-user preference already living there (`activeAiProvider`, `theme`).
   `readingPositionArticleId` deliberately carries **no `.references()` FK** —
   the same choice `articleTombstones.articleId` already made — so retention
   and feed-delete can hard-delete the pointed-at article without a constraint
@@ -3785,7 +3785,7 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
   concurrent writes from two devices get no special handling, because
   last-write-wins is exactly what both the server and the client already
   assume. `GET` before any `PATCH` (or for a user whose pointer was never
-  set) returns `{ articleId: null, updatedAt: null }`. `PATCH` also publishes
+  set) returns all three fields as `null`. `PATCH` also publishes
   a `readingPosition` event (`src/lib/api/events.ts`'s `ApiEvent` union,
   `publishUserEvent`) right after the commit, using the DB-round-tripped
   `updatedAt` rather than a fresh `new Date()` -- the column truncates to
@@ -3798,6 +3798,14 @@ event.payload)` needed no change at all to carry the new event type, since
   broadcast-side throttling: the native client already debounces its own
   pushes to roughly one every two idle seconds, so the publish rate this
   route ever sees is already the rate worth broadcasting.
+
+  **`articleCreatedAt` is a copy of the article's `createdAt`, taken when the
+  position is set**, because `createdAt` (then `id`) is the order of the
+  timeline: once retention has deleted the article, the client resumes at the
+  first article at or after `(articleCreatedAt, articleId)` instead of losing
+  its place. Migration `0026_add_timelines` backfilled it where the article
+  still existed; the remaining `NULL`s are positions whose article was already
+  gone.
 
   **Job progress rides the same bus, and now on every change, not only at the
   end.** `queue.progress(id, percent)` (`src/lib/jobs/queue.ts`) used to be
@@ -3822,6 +3830,28 @@ event.payload)` needed no change at all to carry the new event type, since
   a percentage rather than just a `totalJobs`/`completedJobs` pair every
   client would otherwise have to turn into one itself, and disagree about
   how.
+
+- **User-defined timelines** (`timelines`/`timeline_tags` in
+  `src/lib/db/schema/feeds.ts`, `src/lib/timelines/`,
+  `src/app/api/v1/timelines/`) are a name plus a set of tags, each with its own
+  reading position. The built-in "All" timeline is **not a row**: its position
+  is the `user_settings` one above. Four things to keep:
+  - **The three `position*` columns are written only by `PATCH
+/api/v1/timelines/[id]/position`**, always together, under the same
+    ownership, clock and last-write-wins rules as `/reading-position`.
+    `updateTimeline()` leaves them alone, and `positionUpdatedAt` is separate
+    from the row's `$onUpdate` `updatedAt` so that a rename or a reorder cannot
+    make an old position look newly synced.
+  - **That route does not require the article's feed to be in the timeline.** A
+    feed can be retagged between the client reading the article and the push
+    arriving, and a position is a place in the order every timeline shares.
+  - **It publishes `timelinePosition`, never `readingPosition` with a
+    `timelineId`.** Released clients ignore an unknown event type, but would
+    ignore an unknown _field_ too, and jump to the article as if it were the
+    position in "All".
+  - **At least one tag is required on save, yet a timeline can have none.**
+    Deleting a tag cascades to `timeline_tags` only; the timeline and its
+    position are kept. Every reader has to cope with an empty tag list.
 
 - **`syncArticles` selects a named column list, never `db.select()`.**
   `plainText` is the largest column on the table and does not appear in

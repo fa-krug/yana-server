@@ -243,6 +243,16 @@
     "notFound": "That tag no longer exists.",
     "noneSelected": "Select at least one tag first."
   },
+  "timelines": {
+    "saveFailed": "Could not save this timeline",
+    "requestFailed": "The server did not answer. Check your connection and try again.",
+    "sessionEnded": "Your session ended. Sign in again to continue.",
+    "nameTaken": "You already have a timeline with this name.",
+    "notFound": "That timeline no longer exists.",
+    "tagRequired": "Select at least one tag.",
+    "tagNotFound": "One of the selected tags no longer exists. Reload the page and try again.",
+    "orderOutdated": "Your timelines have changed in the meantime. Reload the page and try again."
+  },
   "feeds": {
     "sessionEnded": "Your session ended. Sign in again to continue.",
     "requestFailed": "The server did not answer. Check your connection and try again.",
