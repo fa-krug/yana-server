@@ -180,8 +180,16 @@ describe("GET/PATCH /api/v1/reading-position", () => {
     const body = await response.json();
     unsubscribe();
 
+    expect(body.articleCreatedAt).toEqual(expect.any(String));
     expect(received).toEqual([
-      { type: "readingPosition", payload: { articleId, updatedAt: body.updatedAt } },
+      {
+        type: "readingPosition",
+        payload: {
+          articleId,
+          articleCreatedAt: body.articleCreatedAt,
+          updatedAt: body.updatedAt,
+        },
+      },
     ]);
   });
 

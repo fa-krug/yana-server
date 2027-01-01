@@ -125,12 +125,16 @@ export async function PATCH(request: Request): Promise<Response> {
     }
 
     const wire = serializeReadingPosition(updated);
-    // Publish the DB-round-tripped `updatedAt`, not a fresh `new Date()` --
-    // the column truncates to whole seconds, so a value stamped in-process
+    // Publish the DB-round-tripped timestamps, not a fresh `new Date()` --
+    // the columns truncate to whole seconds, so a value stamped in-process
     // would disagree with what a later `GET` returns for the same write.
     publishUserEvent(user.id, {
       type: "readingPosition",
-      payload: { articleId, updatedAt: wire.updatedAt! },
+      payload: {
+        articleId,
+        articleCreatedAt: wire.articleCreatedAt!,
+        updatedAt: wire.updatedAt!,
+      },
     });
 
     return Response.json(wire);

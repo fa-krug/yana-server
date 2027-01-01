@@ -70,7 +70,7 @@ conflict resolution beyond "the most recent write's timestamp wins."
 Every device with an open \`GET /api/v1/jobs/events\` connection receives a
 \`readingPosition\` event immediately after another device's \`PATCH\`, so
 open apps can jump live instead of waiting for their next poll of this
-endpoint.
+endpoint. The event carries the same three fields as this endpoint.
 
 The article can be deleted while the position still points at it. Resume at
 the first article ordered at or after \`(articleCreatedAt, articleId)\`, which

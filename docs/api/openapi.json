@@ -47,7 +47,7 @@
     },
     {
       "name": "Reading position",
-      "description": "A single cross-device \"what article am I reading\" pointer per user, backed\nby three columns on their settings row -- not a history, just the current\nposition. It belongs to the built-in timeline of all articles; see Timelines\nfor the others. `PATCH` is last-writer-wins across devices; there is no\nconflict resolution beyond \"the most recent write's timestamp wins.\"\n\nEvery device with an open `GET /api/v1/jobs/events` connection receives a\n`readingPosition` event immediately after another device's `PATCH`, so\nopen apps can jump live instead of waiting for their next poll of this\nendpoint.\n\nThe article can be deleted while the position still points at it. Resume at\nthe first article ordered at or after `(articleCreatedAt, articleId)`, which\nis the order of the timeline itself (`createdAt`, then `id`)."
+      "description": "A single cross-device \"what article am I reading\" pointer per user, backed\nby three columns on their settings row -- not a history, just the current\nposition. It belongs to the built-in timeline of all articles; see Timelines\nfor the others. `PATCH` is last-writer-wins across devices; there is no\nconflict resolution beyond \"the most recent write's timestamp wins.\"\n\nEvery device with an open `GET /api/v1/jobs/events` connection receives a\n`readingPosition` event immediately after another device's `PATCH`, so\nopen apps can jump live instead of waiting for their next poll of this\nendpoint. The event carries the same three fields as this endpoint.\n\nThe article can be deleted while the position still points at it. Resume at\nthe first article ordered at or after `(articleCreatedAt, articleId)`, which\nis the order of the timeline itself (`createdAt`, then `id`)."
     },
     {
       "name": "Timelines",
@@ -1833,6 +1833,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "articleCreatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
                         "updatedAt": {
                           "type": "string",
                           "format": "date-time",
@@ -1841,6 +1846,7 @@
                       },
                       "required": [
                         "articleId",
+                        "articleCreatedAt",
                         "updatedAt"
                       ],
                       "additionalProperties": false

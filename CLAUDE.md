@@ -3787,10 +3787,12 @@ new.plain_text`. Without it the trigger fires on _every_ column write —
   assume. `GET` before any `PATCH` (or for a user whose pointer was never
   set) returns all three fields as `null`. `PATCH` also publishes
   a `readingPosition` event (`src/lib/api/events.ts`'s `ApiEvent` union,
-  `publishUserEvent`) right after the commit, using the DB-round-tripped
-  `updatedAt` rather than a fresh `new Date()` -- the column truncates to
-  whole seconds, so a value stamped in-process would disagree with what a
-  later `GET` returns for the same write. This rides the same per-user SSE
+  `publishUserEvent`) right after the commit, carrying all three stored values
+  rather than a fresh `new Date()` -- the columns truncate to whole seconds, so
+  a value stamped in-process would disagree with what a later `GET` returns for
+  the same write. All three, because a client that applied the event sees an
+  equal `updatedAt` on its next `GET` and skips it, so a field left out of the
+  event would never reach it. This rides the same per-user SSE
   bus `GET /api/v1/jobs/events` (`src/app/api/v1/jobs/events/route.ts`)
   already forwards job/run events on -- that route's generic `send(event.type,
 event.payload)` needed no change at all to carry the new event type, since

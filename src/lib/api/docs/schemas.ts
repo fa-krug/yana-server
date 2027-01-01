@@ -180,10 +180,7 @@ export const ApiEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("readingPosition"),
-    payload: z.object({
-      articleId: z.number().int(),
-      updatedAt: z.iso.datetime(),
-    }),
+    payload: TimelinePositionSchema,
   }),
   z.object({
     type: z.literal("timelinePosition"),
@@ -219,10 +216,9 @@ export const ApiEventPayloadSchema = z.union([
   // Ahead of the reading-position shape, which every one of these also
   // satisfies: a union takes the first match, and zod strips unknown keys.
   TimelinePositionSchema.extend({ timelineId: z.number().int() }),
-  z.object({
-    articleId: z.number().int(),
-    updatedAt: z.iso.datetime(),
-  }),
+  // `readingPosition`. Not `ReadingPositionSchema`, whose fields are null before
+  // a position was ever set; an event is only sent once one has been.
+  TimelinePositionSchema,
 ]);
 
 // Request bodies -- imported by the routes themselves, not duplicated there,

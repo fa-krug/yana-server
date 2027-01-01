@@ -70,10 +70,14 @@ export type ApiEvent =
       // best-effort contract as `job`/`run`: a device with no open
       // connection at publish time (or offline entirely) simply falls back
       // to its next `GET /api/v1/reading-position`, which remains the
-      // source of truth this is just a low-latency nudge for.
+      // source of truth this is just a low-latency nudge for. That is also why
+      // it carries everything the GET does: a client that applied the event
+      // sees an equal `updatedAt` on its next GET and skips it, so a field
+      // missing here would never reach it.
       type: "readingPosition";
       payload: {
         articleId: number;
+        articleCreatedAt: string;
         updatedAt: string;
       };
     }
