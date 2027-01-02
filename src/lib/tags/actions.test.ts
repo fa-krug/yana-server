@@ -224,6 +224,36 @@ describe("the tags queries and actions", () => {
     });
   });
 
+  describe("tagUsage", () => {
+    it("counts a timeline once, however many of the tags it uses, and only the user's own", async () => {
+      const userId = await currentUserId();
+      const otherId = await seedUser({ email: "other@example.com" });
+      const db = client.getDb();
+      const tag = (name: string, owner: string) =>
+        db.insert(schema.tags).values({ name, userId: owner }).returning().get().id;
+      const timeline = (name: string, owner: string, tagIds: number[]) => {
+        const { id } = db
+          .insert(schema.timelines)
+          .values({ name, userId: owner })
+          .returning()
+          .get();
+        db.insert(schema.timelineTags)
+          .values(tagIds.map((tagId) => ({ timelineId: id, tagId })))
+          .run();
+      };
+      const [news, tech, unused] = [tag("News", userId), tag("Tech", userId), tag("Rest", userId)];
+      const foreign = tag("News", otherId);
+      timeline("Keep up", userId, [news, tech]);
+      timeline("Tech only", userId, [tech]);
+      timeline("Theirs", otherId, [foreign]);
+
+      expect(await actions.tagUsage([news])).toEqual({ feeds: 0, timelines: 1 });
+      expect(await actions.tagUsage([news, tech])).toEqual({ feeds: 0, timelines: 2 });
+      expect(await actions.tagUsage([unused, foreign])).toEqual({ feeds: 0, timelines: 0 });
+      expect(await actions.tagUsage([])).toEqual({ feeds: 0, timelines: 0 });
+    });
+  });
+
   describe("updateTag", () => {
     it("allows renaming a tag to its own current name", async () => {
       await currentUserId();

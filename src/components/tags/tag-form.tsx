@@ -147,6 +147,11 @@ export function TagForm({ tag, pending = false }: { tag?: TagDetailRow; pending?
                 ? t("deleteDescription", { name: tag.name, feeds: usage.feeds })
                 : t("deleteDescriptionZero", { name: tag.name })}
           </p>
+          {usage && usage.timelines > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {t("deleteTimelines", { timelines: usage.timelines })}
+            </p>
+          )}
           <Button type="button" variant="destructive" disabled={busy} onClick={onDelete}>
             {t("deleteConfirm")}
           </Button>

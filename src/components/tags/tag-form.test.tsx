@@ -23,8 +23,8 @@ const { toastError, toastSuccess } = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast: { error: toastError, success: toastSuccess, info: vi.fn() } }));
 
-// This form's own usage indicator is not what this test file covers.
-vi.mock("./use-tag-usage", () => ({ useTagUsage: () => ({ feeds: 0 }) }));
+const { usage } = vi.hoisted(() => ({ usage: { feeds: 0, timelines: 0 } }));
+vi.mock("./use-tag-usage", () => ({ useTagUsage: () => usage }));
 
 function submit(name: string) {
   fireEvent.submit(screen.getByRole("button", { name }).closest("form")!);
@@ -32,6 +32,7 @@ function submit(name: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.assign(usage, { feeds: 0, timelines: 0 });
   createTag.mockResolvedValue({ ok: true, id: 1 });
   updateTag.mockResolvedValue({ ok: true });
 });
@@ -71,6 +72,18 @@ describe("<TagForm>", () => {
 
     expect(screen.getByRole("radio", { name: "Teal" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("radio", { name: "Red" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("says which timelines deleting the tag affects, and only if there are any", () => {
+    const tag = { id: 1, name: "News", color: "teal" };
+    const { unmount } = renderWithProviders(<TagForm tag={tag} />);
+    expect(screen.queryByText(/timeline/i)).toBeNull();
+    unmount();
+
+    Object.assign(usage, { feeds: 3, timelines: 2 });
+    renderWithProviders(<TagForm tag={tag} />);
+    expect(screen.getByText(/removed from 3 feeds/)).toBeTruthy();
+    expect(screen.getByText(/This affects 2 timelines\./)).toBeTruthy();
   });
 
   it("renders the real name field and colour picker, disabled, while pending", () => {

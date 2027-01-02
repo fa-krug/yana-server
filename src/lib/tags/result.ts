@@ -13,3 +13,6 @@ export const attempt = attemptIn("tags", {
   sessionEnded: "sessionEnded",
   requestFailed: "requestFailed",
 });
+
+/** What deleting a set of tags would affect. */
+export type TagUsage = { feeds: number; timelines: number };
