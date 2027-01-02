@@ -194,7 +194,7 @@ export function ArticleForm({
       }
 
       toast.success(t("saved"));
-      router.refresh();
+      router.replace("/articles");
     });
   };
 

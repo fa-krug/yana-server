@@ -59,7 +59,7 @@ describe("<TimelineForm>", () => {
     expect(toastSuccess).toHaveBeenCalledWith("Timeline created");
   });
 
-  it("starts from the timeline's own name and tags when editing, and stays there", async () => {
+  it("starts from the timeline's own name and tags when editing, and returns to the list", async () => {
     renderWithProviders(<TimelineForm timeline={timeline} tags={tags} />);
 
     expect(nameField().value).toBe("Keep up");
@@ -70,7 +70,7 @@ describe("<TimelineForm>", () => {
 
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Timeline saved"));
     expect(updateTimeline).toHaveBeenCalledWith(7, { name: "Daily", tagIds: [1, 2] });
-    expect(replace).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith("/timelines");
   });
 
   it("shows the action's own reason for refusing, in the user's language", async () => {

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setRouter } from "@/test/next-navigation";
 import { renderWithProviders } from "@/test/render";
 import { updateArticle } from "@/lib/articles/actions";
 
@@ -24,6 +25,9 @@ vi.mock("@/lib/articles/actions", () => ({
   reloadArticles: vi.fn(),
 }));
 
+const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
+setRouter({ replace });
+
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({
   toast: { error: toastError, success: vi.fn() },
@@ -42,6 +46,10 @@ const article: ArticleDetailRow = {
 function stubClipboard(writeText: () => Promise<void>) {
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 }
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 describe("ArticleForm", () => {
   it("renders every field, disabled and blank, while pending", () => {
@@ -97,6 +105,15 @@ describe("ArticleForm", () => {
     expect((screen.getByLabelText("Source URL") as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("returns to the list once an edit is saved", async () => {
+    vi.mocked(updateArticle).mockResolvedValue({ ok: true });
+    renderWithProviders(<ArticleForm article={article} feeds={[{ id: 5, name: "Example" }]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save article" }));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/articles"));
+  });
+
   /**
    * `updateArticle()` is called through `attemptCall()`, not bare -- see the
    * doc comment on `UpdateArticleErrorKey` in `@/lib/articles/actions`. A
@@ -124,6 +141,7 @@ describe("ArticleForm", () => {
       // The half-typed edit is still there -- the form was not replaced by an
       // error boundary.
       expect(name.value).toBe("Edited while the network dies");
+      expect(replace).not.toHaveBeenCalled();
     } finally {
       logged.mockRestore();
     }

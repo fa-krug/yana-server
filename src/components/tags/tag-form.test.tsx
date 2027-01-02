@@ -86,6 +86,25 @@ describe("<TagForm>", () => {
     expect(screen.getByText(/This affects 2 timelines\./)).toBeTruthy();
   });
 
+  it("returns to the list once an edit is saved", async () => {
+    renderWithProviders(<TagForm tag={{ id: 1, name: "News", color: "teal" }} />);
+
+    submit("Save tag");
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/tags"));
+    expect(updateTag).toHaveBeenCalledWith(1, { name: "News", color: "teal" });
+  });
+
+  it("stays on the form when an edit could not be saved", async () => {
+    updateTag.mockResolvedValue({ ok: false });
+    renderWithProviders(<TagForm tag={{ id: 1, name: "News", color: "teal" }} />);
+
+    submit("Save tag");
+
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it("renders the real name field and colour picker, disabled, while pending", () => {
     // The defect this migration exists to fix: `/tags/new`'s fallback used to
     // be the unrelated generic table skeleton. The real chassis now renders

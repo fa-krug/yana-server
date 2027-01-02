@@ -144,9 +144,8 @@ export function UserForm({ user, pending = false }: { user?: EditableUser; pendi
         const result = await attempt(() => updateUser(user.id, values));
         if (!result.ok) return failed(result.errorKey);
         toast.success(t("form.saved"));
-        // The action revalidated; this is what repaints the row and the
-        // breadcrumb with what was just written.
-        router.refresh();
+        // No `refresh()`: the action revalidated, so the list arrives current.
+        router.replace("/users");
         return;
       }
 

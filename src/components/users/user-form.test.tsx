@@ -15,9 +15,9 @@ vi.mock("@/lib/users/actions", () => ({ createUser, updateUser }));
 // The shared router stub, never an inline factory: `vi.mock` replaces the whole
 // module, so a hand-rolled `{ useRouter }` dies the moment the tree reaches
 // `unstable_rethrow` -- which `attempt()` calls on every failure.
-const { refresh, replace } = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn() }));
+const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => import("@/test/next-navigation"));
-setRouter({ refresh, replace });
+setRouter({ replace });
 
 const { toastError, toastSuccess } = vi.hoisted(() => ({
   toastError: vi.fn(),
@@ -129,7 +129,7 @@ describe("<UserForm>", () => {
       lastName: "King",
       role: "user,admin",
     });
-    expect(refresh).toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith("/users");
   });
 
   it("replaces the stored role once the operator actually picks one", async () => {
@@ -167,6 +167,7 @@ describe("<UserForm>", () => {
       ),
     );
     expect(toastSuccess).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("survives an action that never returns", async () => {
