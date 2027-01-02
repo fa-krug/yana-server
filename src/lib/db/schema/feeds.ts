@@ -182,9 +182,90 @@ export const feedTags = sqliteTable(
   ],
 );
 
+/**
+ * A user-defined timeline: a name plus a set of tags, with its own reading
+ * position. The built-in "All" timeline is deliberately not a row here -- it
+ * is every article, and keeps using `userSettings.readingPosition*`.
+ */
+export const timelines = sqliteTable(
+  "timelines",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** Display order, ties broken by `id`. New timelines append at max + 1. */
+    sortOrder: integer("sort_order").notNull().default(0),
+
+    /**
+     * The article this timeline was last read at, or NULL if never opened.
+     * Deliberately **not** a `.references()` FK, for the reason given on
+     * `userSettings.readingPositionArticleId`: retention and feed-delete
+     * hard-delete articles outright, and the pointer is meant to outlive that
+     * rather than block the delete or silently clear itself.
+     *
+     * The three position columns are always written together, by
+     * `PATCH /api/v1/timelines/[id]/position` and nothing else.
+     */
+    positionArticleId: integer("position_article_id"),
+    /**
+     * That article's `createdAt`, copied when the position is set. It is the
+     * timeline's ordering key, so once the article is gone a client can still
+     * resume at the next one in order instead of losing its place.
+     */
+    positionArticleCreatedAt: integer("position_article_created_at", { mode: "timestamp" }),
+    /**
+     * When the position was set. Never `$onUpdate`: that fires on *any* write
+     * to this row (a rename, a reorder), which would misreport an old position
+     * as newly synced and let it win over another device's.
+     */
+    positionUpdatedAt: integer("position_updated_at", { mode: "timestamp" }),
+
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+    /** See `feeds.updatedAt` on why this is `$onUpdate`. */
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`)
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("timelines_name_user_unique").on(table.name, table.userId),
+    check("timelines_sort_order_positive", sql`"sort_order" >= 0`),
+  ],
+);
+
+/**
+ * Which tags make up a timeline. Deleting a tag removes only its rows here, so
+ * a timeline can end up with none; it is kept, because its name and position
+ * are still worth having once a tag is added back.
+ */
+export const timelineTags = sqliteTable(
+  "timeline_tags",
+  {
+    timelineId: integer("timeline_id")
+      .notNull()
+      .references(() => timelines.id, { onDelete: "cascade" }),
+    tagId: integer("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.timelineId, table.tagId] }),
+    // Deleting a tag cascades here, and SQLite does not index FK columns itself.
+    index("timeline_tags_tag_idx").on(table.tagId),
+  ],
+);
+
 export type Feed = typeof feeds.$inferSelect;
 export type NewFeed = typeof feeds.$inferInsert;
 export type Tag = typeof tags.$inferSelect;
 export type NewTag = typeof tags.$inferInsert;
 export type FeedTag = typeof feedTags.$inferSelect;
 export type NewFeedTag = typeof feedTags.$inferInsert;
+export type Timeline = typeof timelines.$inferSelect;
+export type NewTimeline = typeof timelines.$inferInsert;
+export type TimelineTag = typeof timelineTags.$inferSelect;
+export type NewTimelineTag = typeof timelineTags.$inferInsert;

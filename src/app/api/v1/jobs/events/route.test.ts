@@ -89,6 +89,35 @@ describe("GET /api/v1/jobs/events", () => {
     await reader.cancel();
   });
 
+  it("names a timelinePosition event as such, so older clients ignore it", async () => {
+    const user = await createUserWithPassword({
+      email: "timeline@example.com",
+      password: "correct horse battery staple",
+    });
+    const { token } = await createDeviceSession(user.id, "Test");
+
+    const controller = new AbortController();
+    const response = await eventsRequest(token, controller.signal);
+    const reader = response.body!.getReader();
+    const readNext = reader.read();
+
+    const payload = {
+      timelineId: 3,
+      articleId: 5,
+      articleCreatedAt: "2026-08-10T12:05:00.000Z",
+      updatedAt: "2026-08-15T09:30:00.000Z",
+    };
+    publishUserEvent(user.id, { type: "timelinePosition", payload });
+
+    const { value } = await readNext;
+    expect(new TextDecoder().decode(value)).toBe(
+      `event: timelinePosition\ndata: ${JSON.stringify(payload)}\n\n`,
+    );
+
+    controller.abort();
+    await reader.cancel();
+  });
+
   it("never delivers another user's events to this stream", async () => {
     const user = await createUserWithPassword({
       email: "b@example.com",

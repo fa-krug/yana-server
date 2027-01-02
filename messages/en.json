@@ -4,6 +4,7 @@
     "feeds": "Feeds",
     "articles": "Articles",
     "tags": "Tags",
+    "timelines": "Timelines",
     "users": "Users",
     "settings": "Settings",
     "integrations": "Integrations",
@@ -242,6 +243,53 @@
     "nameTaken": "You already have a tag with this name.",
     "notFound": "That tag no longer exists.",
     "noneSelected": "Select at least one tag first."
+  },
+  "timelines": {
+    "new": "New timeline",
+    "columns": {
+      "name": "Name",
+      "order": "Order"
+    },
+    "noTags": "Empty until a tag is added.",
+    "moveUp": "Move {name} up",
+    "moveDown": "Move {name} down",
+    "moved": "{name} is now number {position} of {total}.",
+    "empty": {
+      "title": "No timelines yet",
+      "description": "A timeline shows the articles of every feed that has at least one of its tags, and it remembers how far you have read. That way you can keep up with the news in one timeline and save everything that can wait for another.",
+      "create": "Create timeline"
+    },
+    "needsTags": {
+      "description": "Timelines are built from tags, and you don't have any yet. Create a tag and add it to some of your feeds first.",
+      "create": "Create tag"
+    },
+    "form": {
+      "name": "Name",
+      "tags": "Tags",
+      "tagsPlaceholder": "Select tags",
+      "tagsHelp": "The timeline shows the articles of every feed that has at least one of these tags.",
+      "create": "Create timeline",
+      "save": "Save timeline",
+      "created": "Timeline created",
+      "saved": "Timeline saved"
+    },
+    "deleteAction": "Delete timeline",
+    "deleteConfirm": "Delete",
+    "deleteTitle": "Delete {name}?",
+    "deleteDescription": "{name} and its reading position will be deleted. Your feeds, articles and tags are kept.",
+    "bulkDeleteTitle": "{count, plural, one {Delete this timeline?} other {Delete these # timelines?}}",
+    "bulkDeleteDescription": "{count, plural, one {The timeline and its reading position} other {The # timelines and their reading positions}} will be deleted. Your feeds, articles and tags are kept.",
+    "deleted": "{count, plural, one {# timeline deleted} other {# timelines deleted}}",
+    "deletedNone": "Nothing was deleted because those timelines no longer exist.",
+    "saveFailed": "Could not save this timeline",
+    "deleteFailed": "The timeline could not be deleted. Try again.",
+    "requestFailed": "The server did not answer. Check your connection and try again.",
+    "sessionEnded": "Your session ended. Sign in again to continue.",
+    "nameTaken": "You already have a timeline with this name.",
+    "notFound": "That timeline no longer exists.",
+    "tagRequired": "Select at least one tag.",
+    "tagNotFound": "One of the selected tags no longer exists and was removed from the selection. Check the tags and save again.",
+    "orderOutdated": "Your timelines have changed in the meantime. The list is up to date again, so please try once more."
   },
   "feeds": {
     "sessionEnded": "Your session ended. Sign in again to continue.",
@@ -646,6 +694,7 @@
       "articles": "Browse, search and read your articles.",
       "feeds": "Add, edit and organise the feeds you follow.",
       "tags": "Organise your articles with tags.",
+      "timelines": "Group your feeds into timelines with their own reading position.",
       "users": "Manage user accounts on this instance.",
       "integrations": "Connect YouTube and Reddit credentials.",
       "ai": "Configure your AI provider and its settings.",

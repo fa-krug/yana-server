@@ -132,12 +132,15 @@ export function DataTableBody<T>({
   rowId,
   selected,
   onSelectedChange,
+  empty,
 }: {
   rows: T[];
   columns: Column<T>[];
   rowId: (row: T) => string;
   selected: string[];
   onSelectedChange: (ids: string[]) => void;
+  /** Shown instead of the generic "Nothing to show." when there are no rows. */
+  empty?: React.ReactNode;
 }) {
   const t = useTranslations("crud");
   const selectedIds = new Set(selected);
@@ -152,7 +155,7 @@ export function DataTableBody<T>({
             colSpan={columns.length + 1}
             className="py-8 text-center text-muted-foreground"
           >
-            {t("empty")}
+            {empty ?? t("empty")}
           </TableCell>
         </TableRow>
       ) : (

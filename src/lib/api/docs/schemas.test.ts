@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ApiEventPayloadSchema,
   ArticleSummarySchema,
   FeedSchema,
   ReadingPositionSchema,
   TagSchema,
+  TimelineSchema,
 } from "@/lib/api/docs/schemas";
 import {
   serializeArticleSummary,
   serializeFeed,
   serializeReadingPosition,
   serializeTag,
+  serializeTimeline,
 } from "@/lib/api/serializers";
 
 describe("response schemas accept real serializer output", () => {
@@ -62,6 +65,7 @@ describe("response schemas accept real serializer output", () => {
       ReadingPositionSchema.parse(
         serializeReadingPosition({
           readingPositionArticleId: 5,
+          readingPositionArticleCreatedAt: new Date(),
           readingPositionUpdatedAt: new Date(),
         }),
       ),
@@ -70,9 +74,52 @@ describe("response schemas accept real serializer output", () => {
       ReadingPositionSchema.parse(
         serializeReadingPosition({
           readingPositionArticleId: null,
+          readingPositionArticleCreatedAt: null,
           readingPositionUpdatedAt: null,
         }),
       ),
     ).not.toThrow();
+  });
+
+  it("TimelineSchema, both with and without a position", () => {
+    const timeline = { id: 1, name: "News", sortOrder: 0 };
+    expect(() =>
+      TimelineSchema.parse(
+        serializeTimeline(
+          {
+            ...timeline,
+            positionArticleId: 5,
+            positionArticleCreatedAt: new Date(),
+            positionUpdatedAt: new Date(),
+          },
+          [1, 2],
+        ),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      TimelineSchema.parse(
+        serializeTimeline(
+          {
+            ...timeline,
+            positionArticleId: null,
+            positionArticleCreatedAt: null,
+            positionUpdatedAt: null,
+          },
+          [],
+        ),
+      ),
+    ).not.toThrow();
+  });
+});
+
+describe("ApiEventPayloadSchema", () => {
+  it("does not mistake a timelinePosition payload for a readingPosition one", () => {
+    const payload = {
+      timelineId: 3,
+      articleId: 5,
+      articleCreatedAt: "2026-08-10T12:05:00.000Z",
+      updatedAt: "2026-08-15T09:30:00.000Z",
+    };
+    expect(ApiEventPayloadSchema.parse(payload)).toEqual(payload);
   });
 });

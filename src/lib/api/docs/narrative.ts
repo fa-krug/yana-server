@@ -62,23 +62,39 @@ rather than trust a possibly-incomplete \`removed\` list.
 
   "Reading position": `
 A single cross-device "what article am I reading" pointer per user, backed
-by two columns on their settings row -- not a history, just the current
-position. \`PATCH\` is last-writer-wins across devices; there is no
+by three columns on their settings row -- not a history, just the current
+position. It belongs to the built-in timeline of all articles; see Timelines
+for the others. \`PATCH\` is last-writer-wins across devices; there is no
 conflict resolution beyond "the most recent write's timestamp wins."
 
 Every device with an open \`GET /api/v1/jobs/events\` connection receives a
 \`readingPosition\` event immediately after another device's \`PATCH\`, so
 open apps can jump live instead of waiting for their next poll of this
-endpoint.
+endpoint. The event carries the same three fields as this endpoint.
+
+The article can be deleted while the position still points at it. Resume at
+the first article ordered at or after \`(articleCreatedAt, articleId)\`, which
+is the order of the timeline itself (\`createdAt\`, then \`id\`).
+`.trim(),
+
+  Timelines: `
+A timeline is a name plus a set of tags, and shows the articles of every feed
+carrying at least one of them. Timelines are created and edited in the web UI
+(\`/timelines\`); this API lists them and records how far each has been read.
+
+Each has its own position, with the same last-writer-wins rule and the same
+way of resuming after the article was deleted as the reading position above.
+Setting one publishes a \`timelinePosition\` event.
 `.trim(),
 
   Jobs: `
 \`GET /api/v1/jobs/events\` is a single long-lived Server-Sent-Events
-connection carrying three event types for the caller:
+connection carrying four event types for the caller:
 
 - \`job\` -- one background job's status/progress changed.
 - \`run\` -- a run's aggregate counters changed (see \`POST /api/v1/aggregate\`).
 - \`readingPosition\` -- another device moved the reading-position pointer.
+- \`timelinePosition\` -- another device moved the position of one timeline.
 
 This is a best-effort, low-latency notification layer, not the source of
 truth: a dropped connection loses nothing except immediacy. A reconnecting
@@ -87,14 +103,14 @@ events missed while disconnected are not replayed -- which endpoint to poll
 depends on what was being tracked: \`GET /api/v1/runs/{id}\` for a run started
 by \`POST /api/v1/aggregate\`, \`GET /api/v1/jobs/{id}\` for a standalone job
 that has no run (an \`article.reload\` job has \`runId: null\` and is invisible
-to \`runs/{id}\`), or \`GET /api/v1/reading-position\` for the reading-position
-pointer. The server sends an SSE
+to \`runs/{id}\`), \`GET /api/v1/reading-position\` for the reading-position
+pointer, or \`GET /api/v1/timelines\` for the positions of the timelines. The server sends an SSE
 comment ping every 15 seconds to keep intermediary proxies from treating a
 quiet connection as dead; conforming SSE clients ignore comment lines.
 
 **The event type is carried in the SSE \`event:\` line, never in the JSON
-body.** Each \`data:\` frame is the bare payload only (job/run/reading-position
-fields, with no \`type\` discriminant) -- read which of the three event types
+body.** Each \`data:\` frame is the bare payload only (job/run/position
+fields, with no \`type\` discriminant) -- read which of the four event types
 it is from \`event:\`, not from the parsed JSON.
 `.trim(),
 };

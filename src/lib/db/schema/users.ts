@@ -190,6 +190,16 @@ export const userSettings = sqliteTable(
      */
     readingPositionArticleId: integer("reading_position_article_id"),
     /**
+     * That article's `createdAt`, copied when the position is set. It is the
+     * timeline's ordering key, so once the article is gone a client can still
+     * resume at the next one in order. NULL alongside a non-NULL
+     * `readingPositionArticleId` means the position predates this column and
+     * its article was already gone when migration 0026 backfilled it.
+     */
+    readingPositionArticleCreatedAt: integer("reading_position_article_created_at", {
+      mode: "timestamp",
+    }),
+    /**
      * Stamped only by `PATCH /api/v1/reading-position`, never by the
      * `$onUpdate` on this row's own `updatedAt` below -- that one fires on
      * *any* write to this settings row (a theme change, an AI key save), which

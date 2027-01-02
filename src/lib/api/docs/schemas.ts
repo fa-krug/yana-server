@@ -36,7 +36,22 @@ export const TagSchema = z.object({
 
 export const ReadingPositionSchema = z.object({
   articleId: z.number().int().nullable(),
+  articleCreatedAt: z.iso.datetime().nullable(),
   updatedAt: z.iso.datetime().nullable(),
+});
+
+export const TimelinePositionSchema = z.object({
+  articleId: z.number().int(),
+  articleCreatedAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const TimelineSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  tagIds: z.array(z.number().int()),
+  sortOrder: z.number().int(),
+  position: TimelinePositionSchema.nullable(),
 });
 
 export const SyncPageSchema = z.object({
@@ -137,7 +152,7 @@ export const AiPromptResponseSchema = z.object({
 // was added to ApiEventPayloadSchema and RunSchema; nothing failed, because
 // nothing reads this schema at all beyond the prose comment below. Since
 // there is no current import of ApiEventSchema outside this file, it should
-// probably be deleted in favor of describing the three event shapes directly
+// probably be deleted in favor of describing the four event shapes directly
 // from ApiEventPayloadSchema (or documented in prose only) -- left in place
 // for this pass since removing it is a separate decision, not a fix for the
 // bug reported here.
@@ -165,16 +180,17 @@ export const ApiEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("readingPosition"),
-    payload: z.object({
-      articleId: z.number().int(),
-      updatedAt: z.iso.datetime(),
-    }),
+    payload: TimelinePositionSchema,
+  }),
+  z.object({
+    type: z.literal("timelinePosition"),
+    payload: TimelinePositionSchema.extend({ timelineId: z.number().int() }),
   }),
 ]);
 
 /**
  * The bare payload union `GET /api/v1/jobs/events` actually sends in each SSE
- * `data:` frame -- the three shapes above, minus the `{ type, payload }`
+ * `data:` frame -- the four shapes above, minus the `{ type, payload }`
  * wrapper. The route's `send(event.type, event.payload)` puts `type` in the
  * SSE `event:` line and JSON-encodes only `payload` in `data:`; `ApiEventSchema`
  * above is a correct description of the logical event (useful for narrative
@@ -197,16 +213,20 @@ export const ApiEventPayloadSchema = z.union([
     completedJobs: z.number().int(),
     failedJobs: z.number().int(),
   }),
-  z.object({
-    articleId: z.number().int(),
-    updatedAt: z.iso.datetime(),
-  }),
+  // Ahead of the reading-position shape, which every one of these also
+  // satisfies: a union takes the first match, and zod strips unknown keys.
+  TimelinePositionSchema.extend({ timelineId: z.number().int() }),
+  // `readingPosition`. Not `ReadingPositionSchema`, whose fields are null before
+  // a position was ever set; an event is only sent once one has been.
+  TimelinePositionSchema,
 ]);
 
 // Request bodies -- imported by the routes themselves, not duplicated there,
 // so the schema the docs describe and the schema a route validates against
 // are the same object.
 export const ReadingPositionPatchBodySchema = z.object({ articleId: z.number().int() });
+
+export const TimelinePositionPatchBodySchema = z.object({ articleId: z.number().int() });
 
 export const ArticlePatchBodySchema = z
   .object({ starred: z.boolean().optional(), read: z.boolean().optional() })

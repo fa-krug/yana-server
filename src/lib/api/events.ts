@@ -70,10 +70,28 @@ export type ApiEvent =
       // best-effort contract as `job`/`run`: a device with no open
       // connection at publish time (or offline entirely) simply falls back
       // to its next `GET /api/v1/reading-position`, which remains the
-      // source of truth this is just a low-latency nudge for.
+      // source of truth this is just a low-latency nudge for. That is also why
+      // it carries everything the GET does: a client that applied the event
+      // sees an equal `updatedAt` on its next GET and skips it, so a field
+      // missing here would never reach it.
       type: "readingPosition";
       payload: {
         articleId: number;
+        articleCreatedAt: string;
+        updatedAt: string;
+      };
+    }
+  | {
+      // The same nudge for one user-defined timeline (`PATCH
+      // /api/v1/timelines/[id]/position`). A type of its own, never a
+      // `timelineId` field on `readingPosition`: released apps would ignore an
+      // unknown field and jump to the article as if it were the position in
+      // the built-in "All" timeline, where they ignore an unknown event type.
+      type: "timelinePosition";
+      payload: {
+        timelineId: number;
+        articleId: number;
+        articleCreatedAt: string;
         updatedAt: string;
       };
     };

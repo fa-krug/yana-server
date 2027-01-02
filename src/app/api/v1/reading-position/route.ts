@@ -10,10 +10,15 @@ import { articles, feeds, userSettings } from "@/lib/db/schema";
 
 /**
  * The native client's cross-device "current article" pointer -- one row per
- * user on `user_settings` (`readingPositionArticleId`/`readingPositionUpdatedAt`,
- * see the schema comment), not a dedicated table: it is exactly the shape of
+ * user on `user_settings` (`readingPositionArticleId`,
+ * `readingPositionArticleCreatedAt`, `readingPositionUpdatedAt`, see the schema
+ * comments), not a dedicated table: it is exactly the shape of
  * every other per-user preference already living there (`activeAiProvider`,
  * `theme`, ...), and every user is already guaranteed exactly one row.
+ *
+ * Since user-defined timelines exist, this is the position in the built-in
+ * "All" timeline; every other timeline has its own, at
+ * `/api/v1/timelines/[id]/position`.
  *
  * `await connection()` must be the literal first statement, ahead of
  * `requireApiUser()` -- see the `connection()` bullet in the root CLAUDE.md:
@@ -30,6 +35,7 @@ export async function GET(request: Request): Promise<Response> {
     const settings = getDb()
       .select({
         readingPositionArticleId: userSettings.readingPositionArticleId,
+        readingPositionArticleCreatedAt: userSettings.readingPositionArticleCreatedAt,
         readingPositionUpdatedAt: userSettings.readingPositionUpdatedAt,
       })
       .from(userSettings)
@@ -83,7 +89,7 @@ export async function PATCH(request: Request): Promise<Response> {
     const db = getDb();
     const userFeedIds = db.select({ id: feeds.id }).from(feeds).where(eq(feeds.userId, user.id));
     const owned = db
-      .select({ id: articles.id })
+      .select({ createdAt: articles.createdAt })
       .from(articles)
       .where(and(eq(articles.id, articleId), inArray(articles.feedId, userFeedIds)))
       .get();
@@ -92,13 +98,18 @@ export async function PATCH(request: Request): Promise<Response> {
     const updated = writeTransaction((tx) => {
       const result = tx
         .update(userSettings)
-        .set({ readingPositionArticleId: articleId, readingPositionUpdatedAt: new Date() })
+        .set({
+          readingPositionArticleId: articleId,
+          readingPositionArticleCreatedAt: owned.createdAt,
+          readingPositionUpdatedAt: new Date(),
+        })
         .where(eq(userSettings.userId, user.id))
         .run();
       if (result.changes === 0) return null;
       return tx
         .select({
           readingPositionArticleId: userSettings.readingPositionArticleId,
+          readingPositionArticleCreatedAt: userSettings.readingPositionArticleCreatedAt,
           readingPositionUpdatedAt: userSettings.readingPositionUpdatedAt,
         })
         .from(userSettings)
@@ -114,12 +125,16 @@ export async function PATCH(request: Request): Promise<Response> {
     }
 
     const wire = serializeReadingPosition(updated);
-    // Publish the DB-round-tripped `updatedAt`, not a fresh `new Date()` --
-    // the column truncates to whole seconds, so a value stamped in-process
+    // Publish the DB-round-tripped timestamps, not a fresh `new Date()` --
+    // the columns truncate to whole seconds, so a value stamped in-process
     // would disagree with what a later `GET` returns for the same write.
     publishUserEvent(user.id, {
       type: "readingPosition",
-      payload: { articleId, updatedAt: wire.updatedAt! },
+      payload: {
+        articleId,
+        articleCreatedAt: wire.articleCreatedAt!,
+        updatedAt: wire.updatedAt!,
+      },
     });
 
     return Response.json(wire);

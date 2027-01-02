@@ -52,6 +52,17 @@ export async function listTags(params: ListParams): Promise<{
  */
 export type TagDetailRow = Pick<Tag, "id" | "name" | "color">;
 
+/** Every tag the signed-in user has, by name: the options of a `<TagSelect>`. */
+export async function listTagChoices(): Promise<TagDetailRow[]> {
+  const session = await requireUser();
+  return getDb()
+    .select({ id: tags.id, name: tags.name, color: tags.color })
+    .from(tags)
+    .where(eq(tags.userId, session.id))
+    .orderBy(asc(tags.name), asc(tags.id))
+    .all();
+}
+
 export async function getTag(id: number): Promise<TagDetailRow | null> {
   const session = await requireUser();
   return (

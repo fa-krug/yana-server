@@ -1,5 +1,6 @@
 import {
   Bot,
+  Layers,
   LayoutDashboard,
   Newspaper,
   Plug,
@@ -42,6 +43,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/articles", labelKey: "nav.articles", icon: Newspaper, adminOnly: false },
   { href: "/feeds", labelKey: "nav.feeds", icon: Rss, adminOnly: false },
   { href: "/tags", labelKey: "nav.tags", icon: Tags, adminOnly: false },
+  { href: "/timelines", labelKey: "nav.timelines", icon: Layers, adminOnly: false },
   { href: "/users", labelKey: "nav.users", icon: Users, adminOnly: true },
   { href: "/integrations", labelKey: "nav.integrations", icon: Plug, adminOnly: false },
   { href: "/ai", labelKey: "nav.ai", icon: Bot, adminOnly: false },

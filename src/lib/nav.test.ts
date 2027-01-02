@@ -35,7 +35,7 @@ describe("breadcrumbsFor", () => {
   it("matches an action segment under any resource", () => {
     // Keyed by segment, not by full href: the alternative is one entry per
     // resource per action in NAV_ITEMS.
-    for (const resource of ["tags", "users", "feeds"]) {
+    for (const resource of ["tags", "timelines", "users", "feeds"]) {
       expect(breadcrumbsFor(`/${resource}/new`)[1]).toEqual({
         href: `/${resource}/new`,
         labelKey: "common.new",
@@ -73,5 +73,10 @@ describe("breadcrumbsFor", () => {
 
   it("puts articles second, right after the dashboard", () => {
     expect(NAV_ITEMS[1]).toMatchObject({ href: "/articles", labelKey: "nav.articles" });
+  });
+
+  it("puts timelines right after the tags they are made of", () => {
+    const hrefs = NAV_ITEMS.map((item) => item.href);
+    expect(hrefs[hrefs.indexOf("/tags") + 1]).toBe("/timelines");
   });
 });

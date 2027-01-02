@@ -34,6 +34,7 @@ describe("SectionCards", () => {
 
     expect(getByText("Verwalten")).not.toBeNull();
     expect(getByText("Abonnierte Feeds hinzufügen und bearbeiten.")).not.toBeNull();
+    expect(getByText("Feeds in Timelines mit eigener Leseposition aufteilen.")).not.toBeNull();
   });
 });
 
@@ -54,7 +55,7 @@ describe("SectionCardsGate", () => {
     });
 
     // Pending: the non-admin grid, never the admin-only /users card.
-    expect(result.queryByRole("link", { name: /feeds/i })).not.toBeNull();
+    expect(result.queryByRole("link", { name: /^feeds/i })).not.toBeNull();
     expect(result.queryByRole("link", { name: /users/i })).toBeNull();
 
     await act(async () => {

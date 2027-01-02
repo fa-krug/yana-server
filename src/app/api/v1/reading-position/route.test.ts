@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyMigrationsAt } from "@/lib/db/test-support";
 
 vi.mock("next/server", () => import("@/test/next-server"));
+
+const ARTICLE_CREATED_AT = new Date("2026-08-10T12:05:00.000Z");
 
 describe("GET/PATCH /api/v1/reading-position", () => {
   let dbPath: string;
@@ -73,7 +76,13 @@ describe("GET/PATCH /api/v1/reading-position", () => {
     const article = client.writeTransaction((tx) =>
       tx
         .insert(schema.articles)
-        .values({ name: "A", identifier: "a1", date: new Date(), feedId: feed.id })
+        .values({
+          name: "A",
+          identifier: "a1",
+          date: new Date(),
+          createdAt: ARTICLE_CREATED_AT,
+          feedId: feed.id,
+        })
         .returning({ id: schema.articles.id })
         .get(),
     );
@@ -100,7 +109,7 @@ describe("GET/PATCH /api/v1/reading-position", () => {
     expect(body.error.code).toBe("unauthorized");
   });
 
-  it("GET before any PATCH returns null articleId and updatedAt", async () => {
+  it("GET before any PATCH returns null for every field", async () => {
     const owner = await createUserWithPassword({
       email: "o@example.com",
       password: "correct horse battery staple",
@@ -111,10 +120,10 @@ describe("GET/PATCH /api/v1/reading-position", () => {
     const response = await getRequest(token);
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toEqual({ articleId: null, updatedAt: null });
+    expect(body).toEqual({ articleId: null, articleCreatedAt: null, updatedAt: null });
   });
 
-  it("PATCH then GET round-trips articleId and a fresh updatedAt", async () => {
+  it("PATCH then GET round-trips articleId, its createdAt and a fresh updatedAt", async () => {
     const owner = await createUserWithPassword({
       email: "o@example.com",
       password: "correct horse battery staple",
@@ -126,12 +135,33 @@ describe("GET/PATCH /api/v1/reading-position", () => {
     const patchResponse = await patchRequest({ articleId }, token);
     expect(patchResponse.status).toBe(200);
     const patchBody = await patchResponse.json();
-    expect(patchBody).toEqual({ articleId, updatedAt: expect.any(String) });
+    expect(patchBody).toEqual({
+      articleId,
+      articleCreatedAt: "2026-08-10T12:05:00.000Z",
+      updatedAt: expect.any(String),
+    });
 
     const getResponse = await getRequest(token);
     expect(getResponse.status).toBe(200);
     const getBody = await getResponse.json();
     expect(getBody).toEqual(patchBody);
+  });
+
+  it("keeps the whole position when its article is deleted", async () => {
+    const owner = await createUserWithPassword({
+      email: "o@example.com",
+      password: "correct horse battery staple",
+    });
+    seedSettings(owner.id);
+    const { token } = await createDeviceSession(owner.id, "Test");
+    const articleId = await seedArticle(owner.id);
+    const patchBody = await (await patchRequest({ articleId }, token)).json();
+
+    client.writeTransaction((tx) => {
+      tx.delete(schema.articles).where(eq(schema.articles.id, articleId)).run();
+    });
+
+    expect(await (await getRequest(token)).json()).toEqual(patchBody);
   });
 
   it("PATCH publishes a readingPosition event for other devices' SSE connections", async () => {
@@ -150,8 +180,16 @@ describe("GET/PATCH /api/v1/reading-position", () => {
     const body = await response.json();
     unsubscribe();
 
+    expect(body.articleCreatedAt).toEqual(expect.any(String));
     expect(received).toEqual([
-      { type: "readingPosition", payload: { articleId, updatedAt: body.updatedAt } },
+      {
+        type: "readingPosition",
+        payload: {
+          articleId,
+          articleCreatedAt: body.articleCreatedAt,
+          updatedAt: body.updatedAt,
+        },
+      },
     ]);
   });
 
@@ -223,7 +261,7 @@ describe("GET/PATCH /api/v1/reading-position", () => {
 
     const getResponse = await getRequest(token);
     const getBody = await getResponse.json();
-    expect(getBody).toEqual({ articleId: null, updatedAt: null });
+    expect(getBody).toEqual({ articleId: null, articleCreatedAt: null, updatedAt: null });
   });
 
   it("400s PATCH on a missing articleId", async () => {
