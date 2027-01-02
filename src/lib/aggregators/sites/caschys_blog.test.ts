@@ -74,6 +74,45 @@ describe("CaschysBlogAggregator extraction", () => {
     expect(extracted).not.toContain("Jetzt lesen");
   });
 
+  // Markup as served by the live site (2027-01): the related-posts box sits in
+  // the middle of the article, so the paragraphs on both sides have to survive.
+  it("drops the 'Mehr zu' topic box from the middle of an article", async () => {
+    const html = `
+      <html><body>
+        <div class="entry-inner">
+          <p>Die Abschaltung ist für 2027.02 vorgesehen.</p>
+          <style>.cb-topic-box { margin: 26px 0; }</style>
+          <div class="cb-topic-box">
+            <div class="cb-topic-box__head">
+              <h3 class="cb-topic-box__title">Mehr zu Home Assistant</h3>
+              <a class="cb-topic-box__all" href="https://stadt-bremerhaven.de/home-assistant/">Alle Home Assistant-Artikel →</a>
+            </div>
+            <div class="cb-cards">
+              <a class="cb-card" href="https://stadt-bremerhaven.de/openwallbox/">
+                <div class="cb-card__thumb"><img src="https://stadt-bremerhaven.de/wallboxes-150x150.webp" class="cb-card__img" alt="OpenWallbox" /></div>
+                <div class="cb-card__body">
+                  <span class="cb-card__cat">Mobility</span>
+                  <span class="cb-card__title">OpenWallbox: Elli-Wallbox lokal einbinden</span>
+                  <span class="cb-card__meta">1. Jan. 2027</span>
+                </div>
+              </a>
+            </div>
+          </div>
+          <p>Abgespeckt wird ebenfalls.</p>
+        </div>
+      </body></html>
+    `;
+
+    const extracted = await aggregatorFor().extractContent(html, article());
+
+    expect(extracted).toContain("2027.02 vorgesehen");
+    expect(extracted).toContain("Abgespeckt wird ebenfalls");
+    expect(extracted).not.toContain("Mehr zu Home Assistant");
+    expect(extracted).not.toContain("Alle Home Assistant-Artikel");
+    expect(extracted).not.toContain("OpenWallbox");
+    expect(extracted).not.toContain("<img");
+  });
+
   // Markup as served by the live site (2026-12): WordPress's caption under the
   // lead image repeats its alt text word for word.
   it("drops a caption that only repeats the image's alt text", async () => {
