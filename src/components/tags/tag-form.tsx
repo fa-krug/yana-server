@@ -50,7 +50,7 @@ export function TagForm({ tag, pending = false }: { tag?: TagDetailRow; pending?
         const result = await attempt(() => updateTag(tag.id, { name, color }));
         if (!result.ok) return failed(result.errorKey);
         toast.success(t("form.saved"));
-        router.refresh();
+        router.replace("/tags");
         return;
       }
 

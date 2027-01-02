@@ -53,7 +53,7 @@ export function TimelineForm({
         const result = await attempt(() => updateTimeline(timeline.id, input));
         if (!result.ok) return failed(result.errorKey);
         toast.success(t("form.saved"));
-        router.refresh();
+        router.replace("/timelines");
         return;
       }
 
