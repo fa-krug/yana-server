@@ -19,11 +19,17 @@ export class CaschysBlogAggregator extends defineSite(FullWebsiteAggregator, {
   // `<a>` around a title, an excerpt and "Jetzt lesen →". Those are only laid
   // out as a card by the site's CSS, so stored they run together into a
   // paragraph-long link, consecutive cards included.
+  //
+  // `.cb-topic-box` is the "Mehr zu <topic>" box: a heading, an "Alle
+  // <topic>-Artikel" link and a grid of related posts with thumbnails. The
+  // site inserts it between two paragraphs, so stored it interrupts the
+  // article with other posts' titles and blown-up 150px images.
   remove: [
     ".aawp",
     ".aawp-disclaimer",
     ".cb-bookmark-container",
     ".cb-internal-link-card",
+    ".cb-topic-box",
     "script",
     "style",
     "noscript",
