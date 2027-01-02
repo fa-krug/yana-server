@@ -3,9 +3,10 @@
 import { useEffect, useState, useTransition } from "react";
 
 import { tagUsage } from "@/lib/tags/actions";
+import type { TagUsage } from "@/lib/tags/result";
 
-export function useTagUsage(selectedIds: number[]): { feeds: number } | null {
-  const [usage, setUsage] = useState<{ feeds: number } | null>(null);
+export function useTagUsage(selectedIds: number[]): TagUsage | null {
+  const [usage, setUsage] = useState<TagUsage | null>(null);
   const [, start] = useTransition();
 
   // Callers (e.g. <TagForm>'s `tag ? [tag.id] : []`) build a fresh array

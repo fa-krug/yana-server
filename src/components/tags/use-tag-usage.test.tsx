@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { useTagUsage } from "./use-tag-usage";
 
-const { tagUsage } = vi.hoisted(() => ({ tagUsage: vi.fn().mockResolvedValue({ feeds: 0 }) }));
+const { tagUsage } = vi.hoisted(() => ({
+  tagUsage: vi.fn().mockResolvedValue({ feeds: 0, timelines: 0 }),
+}));
 vi.mock("@/lib/tags/actions", () => ({ tagUsage }));
 
 let renderCount = 0;

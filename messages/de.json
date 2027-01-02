@@ -229,6 +229,7 @@
     "deleteDescription": "{name} wird aus {feeds, plural, one {# Feed} other {# Feeds}} entfernt. Die Feeds selbst bleiben erhalten.",
     "deleteDescriptionPending": "{name} wird aus seinen Feeds entfernt. Die Feeds selbst bleiben erhalten.",
     "deleteDescriptionZero": "{name} wird von keinem Feed verwendet.",
+    "deleteTimelines": "Betroffen {timelines, plural, one {ist # Timeline} other {sind # Timelines}}. Timelines bleiben erhalten, doch ohne verbleibenden Tag ist eine Timeline leer.",
     "bulkDelete": "Löschen",
     "bulkDeleteTitle": "{count, plural, one {Diesen Tag löschen?} other {Diese # Tags löschen?}}",
     "bulkDeleteDescription": "{count, plural, one {Der Tag} other {Die # Tags}} wird aus {feeds, plural, one {# Feed} other {# Feeds}} entfernt. Die Feeds selbst bleiben erhalten.",

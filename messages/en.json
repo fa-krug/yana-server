@@ -229,6 +229,7 @@
     "deleteDescription": "{name} will be removed from {feeds, plural, one {# feed} other {# feeds}}. The feeds themselves are kept.",
     "deleteDescriptionPending": "{name} will be removed from its feeds. The feeds themselves are kept.",
     "deleteDescriptionZero": "{name} is not used by any feed.",
+    "deleteTimelines": "This affects {timelines, plural, one {# timeline} other {# timelines}}. Timelines are kept, but one that has no tags left stays empty.",
     "bulkDelete": "Delete",
     "bulkDeleteTitle": "{count, plural, one {Delete this tag?} other {Delete these # tags?}}",
     "bulkDeleteDescription": "{count, plural, one {The tag} other {The # tags}} will be removed from {feeds, plural, one {# feed} other {# feeds}}. The feeds themselves are kept.",

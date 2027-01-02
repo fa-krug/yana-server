@@ -1,14 +1,14 @@
 "use server";
 
-import { and, eq, inArray, sql, ne, count } from "drizzle-orm";
+import { and, countDistinct, eq, inArray, sql, ne, count } from "drizzle-orm";
 
 import { currentUserId, requireUser } from "@/lib/auth/session";
 import { getDb, writeTransaction } from "@/lib/db/client";
-import { feedTags, tags } from "@/lib/db/schema";
+import { feedTags, tags, timelineTags } from "@/lib/db/schema";
 import { revalidatePath } from "next/cache";
 import { DEFAULT_TAG_COLOR } from "./colors";
 import { tagSchema } from "./fields";
-import type { CreateTagResult, DeleteTagsResult, TagsResult } from "./result";
+import type { CreateTagResult, DeleteTagsResult, TagsResult, TagUsage } from "./result";
 
 export async function createTag(input: unknown): Promise<CreateTagResult> {
   const parsed = tagSchema.safeParse(input);
@@ -94,8 +94,8 @@ export async function deleteTags(ids: number[]): Promise<DeleteTagsResult> {
   });
 }
 
-export async function tagUsage(ids: number[]): Promise<{ feeds: number }> {
-  if (ids.length === 0) return { feeds: 0 };
+export async function tagUsage(ids: number[]): Promise<TagUsage> {
+  if (ids.length === 0) return { feeds: 0, timelines: 0 };
 
   const session = await requireUser();
   const feedCount =
@@ -106,5 +106,14 @@ export async function tagUsage(ids: number[]): Promise<{ feeds: number }> {
       .where(and(inArray(tags.id, ids), eq(tags.userId, session.id)))
       .get()?.value ?? 0;
 
-  return { feeds: feedCount };
+  // Distinct, since one timeline can use several of the tags.
+  const timelineCount =
+    getDb()
+      .select({ value: countDistinct(timelineTags.timelineId) })
+      .from(timelineTags)
+      .innerJoin(tags, eq(timelineTags.tagId, tags.id))
+      .where(and(inArray(tags.id, ids), eq(tags.userId, session.id)))
+      .get()?.value ?? 0;
+
+  return { feeds: feedCount, timelines: timelineCount };
 }

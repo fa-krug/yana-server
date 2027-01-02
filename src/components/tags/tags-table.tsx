@@ -96,6 +96,14 @@ function TagsTableChrome({ children }: { children: React.ReactNode }) {
   }
 
   const count = selected.length;
+  const feedsText = usage
+    ? usage.feeds > 0
+      ? t("bulkDeleteDescription", { count, feeds: usage.feeds })
+      : t("bulkDeleteDescriptionZero")
+    : t("bulkDeleteDescriptionPending", { count });
+  const timelinesText = usage?.timelines
+    ? ` ${t("deleteTimelines", { timelines: usage.timelines })}`
+    : "";
   const actions: BulkAction[] = [
     {
       key: "delete",
@@ -103,11 +111,7 @@ function TagsTableChrome({ children }: { children: React.ReactNode }) {
       destructive: true,
       confirm: {
         title: t("bulkDeleteTitle", { count }),
-        description: usage
-          ? usage.feeds > 0
-            ? t("bulkDeleteDescription", { count, feeds: usage.feeds })
-            : t("bulkDeleteDescriptionZero")
-          : t("bulkDeleteDescriptionPending", { count }),
+        description: feedsText + timelinesText,
         confirmLabel: t("deleteConfirm"),
       },
       run: removeSelected,

@@ -30,7 +30,9 @@ vi.mock("@/lib/tags/actions", () => ({
   updateTag: vi.fn(),
   deleteTags: vi.fn(),
 }));
-vi.mock("@/components/tags/use-tag-usage", () => ({ useTagUsage: () => ({ feeds: 0 }) }));
+vi.mock("@/components/tags/use-tag-usage", () => ({
+  useTagUsage: () => ({ feeds: 0, timelines: 0 }),
+}));
 
 import EditTagPage from "./page";
 
